@@ -124,7 +124,7 @@ describe('Public privacy, punctuation, glyph, and outcome-claim guards', () => {
     }
   });
 
-  it('contains zero semicolons in Markdown prose, HTML visible text, and all 21 engine case-by-plan evaluations', () => {
+  it('contains zero semicolons in Markdown prose, HTML visible text, and all 48 engine case-by-plan evaluations', () => {
     for (const mdFile of nonTestFiles.filter((f) => f.endsWith('.md'))) {
       const rel = mdFile.slice(rootDir.length + 1);
       const prose = readFileSync(mdFile, 'utf8')
@@ -145,9 +145,13 @@ describe('Public privacy, punctuation, glyph, and outcome-claim guards', () => {
     for (const plan of listPlanProfiles()) {
       for (const c of SYNTHETIC_CASES) {
         collectStrings(evaluateCase(c, { planId: plan.id }), emittedStrings);
+        collectStrings(
+          evaluateCase(c, { planId: plan.id, provenanceConfirmed: true, clinicianConfirmed: true }),
+          emittedStrings
+        );
       }
     }
-    assert.ok(emittedStrings.length > 500);
+    assert.ok(emittedStrings.length > 2000);
     for (const s of emittedStrings) {
       assert.equal(s.includes(';'), false, `Engine emitted semicolon in string: ${s}`);
       assert.equal(EM_DASH.test(s), false, `Engine emitted em dash in string: ${s}`);

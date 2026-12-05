@@ -9,6 +9,7 @@
 
 import { CODE_SYSTEMS, LOINC_CATALOG, THERAPY_PROTOCOLS, validateNpi } from './terminology.js';
 import { getPlanProfile } from './plans.js';
+import { evaluateBundleProvenance } from './provenance.js';
 
 function daysBetween(earlierIso, laterIso) {
   const d1 = Date.parse(`${earlierIso}T00:00:00Z`);
@@ -133,8 +134,20 @@ export function validateHandoffBundle(bundle, options = {}) {
       ],
       adminChecks: [],
       clinicalChecks: [],
+      provenanceChecks: [],
+      provenanceRecords: [],
       packetFlags: [],
       taskLifecycle: { currentStatus: 'rejected', steps: [] },
+      counts: {
+        schemaPass: 0,
+        schemaTotal: 1,
+        adminPass: 0,
+        adminTotal: 0,
+        clinicalMeets: 0,
+        clinicalTotal: 0,
+        provenanceVerified: 0,
+        provenanceTotal: 0
+      },
       oneNextMove: {
         code: 'FIX_INTERFACE_PAYLOAD',
         owner: 'EHR interface engineering',
@@ -406,16 +419,20 @@ export function validateHandoffBundle(bundle, options = {}) {
       clinicalChecks.push({
         id: 'clinical-severity',
         label: 'Plaque psoriasis disease severity (AAD-NPF guideline)',
-        status: 'clinician_confirm',
-        detail: `Documented BSA ${bsaVal}% meets AAD-NPF moderate-to-severe threshold (10% or higher). Presenting to reviewing clinician to confirm.`,
+        status: options.clinicianConfirmed ? 'meets' : 'clinician_confirm',
+        detail: options.clinicianConfirmed
+          ? `Documented BSA ${bsaVal}% meets AAD-NPF moderate-to-severe threshold (10% or higher). Confirmed by reviewing clinician.`
+          : `Documented BSA ${bsaVal}% meets AAD-NPF moderate-to-severe threshold (10% or higher). Presenting to reviewing clinician to confirm.`,
         sourceTrace: bsaObs ? provenanceMap[`Observation/${bsaObs.id}`] : sev.sourceTrace || 'Clinical note'
       });
     } else if (highImpactSites.length > 0) {
       clinicalChecks.push({
         id: 'clinical-severity',
         label: 'Plaque psoriasis disease severity (AAD-NPF high-impact site rule)',
-        status: 'clinician_confirm',
-        detail: `BSA is ${bsaVal ?? 'under 3'}%, with involvement of ${highImpactSites.join(' and ')}. AAD-NPF guidelines classify hands, feet, scalp, face, or genital disease as moderate-to-severe candidates even under 3% BSA. Clinician confirms.`,
+        status: options.clinicianConfirmed ? 'meets' : 'clinician_confirm',
+        detail: options.clinicianConfirmed
+          ? `BSA is ${bsaVal ?? 'under 3'}%, with involvement of ${highImpactSites.join(' and ')}. High-impact site severity confirmed by reviewing clinician.`
+          : `BSA is ${bsaVal ?? 'under 3'}%, with involvement of ${highImpactSites.join(' and ')}. AAD-NPF guidelines classify hands, feet, scalp, face, or genital disease as moderate-to-severe candidates even under 3% BSA. Clinician confirms.`,
         sourceTrace: sev.sourceTrace || 'Clinical note'
       });
     } else {
@@ -628,12 +645,21 @@ export function validateHandoffBundle(bundle, options = {}) {
     }
   }
 
+  // 3f. HL7 FHIR R4 Provenance & Definition-Steward Gating
+  const provenanceEval = evaluateBundleProvenance(bundle, {
+    referenceDate,
+    plan,
+    protocol
+  });
+  const provenanceChecks = provenanceEval.provenanceChecks;
+
   // 4. COMPUTE OVERALL STATUS, CLOSED-LOOP TASK LIFECYCLE, AND SINGLE NEXT MOVE (CR-09)
   const failingSchema = schemaChecks.filter((c) => c.status === 'fail');
   const failingAdmin = adminChecks.filter((c) => c.status === 'admin_gap');
   const doesNotMeetClinical = clinicalChecks.filter((c) => c.status === 'does_not_meet');
   const uncertainClinical = clinicalChecks.filter((c) => c.status === 'uncertain');
   const confirmClinical = clinicalChecks.filter((c) => c.status === 'clinician_confirm');
+  const failingProvenance = provenanceEval.blockingChecks;
 
   const patientName = patient?.name?.[0]
     ? `${patient.name[0].given?.[0] || ''} ${patient.name[0].family || ''}`.trim()
@@ -711,6 +737,17 @@ export function validateHandoffBundle(bundle, options = {}) {
       whyItUnblocks: 'Every clinical criterion already passes. Completing this administrative field unlocks immediate Da Vinci PAS submission.',
       draftMessage: `Administrative completion for ${patientName} (${protocol.medicationLabel}): clinical criteria are complete. Please provide ${failingAdmin.map((a) => a.label.toLowerCase()).join(' and ')} to release the electronic prior authorization.`
     };
+  } else if (failingProvenance.length > 0) {
+    overallStatus = 'hold_provenance_review';
+    readyForPas = false;
+    taskStatus = 'on-hold';
+    oneNextMove = {
+      code: 'RESOLVE_PROVENANCE_AND_STEWARD_GATE',
+      owner: 'Clinical reviewer and definition steward',
+      headline: `Route to human review: ${failingProvenance.length} provenance or steward definition gate${failingProvenance.length > 1 ? 's' : ''} blocked automation`,
+      whyItUnblocks: failingProvenance[0].detail,
+      draftMessage: `Human review required for ${patientName} (${protocol.medicationLabel}): automated PAS submission paused because ${failingProvenance.map((p) => p.label.toLowerCase()).join(', ')} failed provenance freshness, human confirmation, or canonical steward version checks. Attest verified source evidence before release.`
+    };
   } else if (confirmClinical.length > 0) {
     overallStatus = 'clinician_confirmation';
     readyForPas = true;
@@ -766,6 +803,8 @@ export function validateHandoffBundle(bundle, options = {}) {
     schemaChecks,
     adminChecks,
     clinicalChecks,
+    provenanceChecks,
+    provenanceRecords: provenanceEval.provenanceRecords,
     packetFlags,
     taskLifecycle,
     oneNextMove,
@@ -775,7 +814,9 @@ export function validateHandoffBundle(bundle, options = {}) {
       adminPass: adminChecks.filter((c) => c.status === 'pass').length,
       adminTotal: adminChecks.length,
       clinicalMeets: clinicalChecks.filter((c) => c.status === 'meets' || c.status === 'clinician_confirm').length,
-      clinicalTotal: clinicalChecks.length
+      clinicalTotal: clinicalChecks.length,
+      provenanceVerified: provenanceEval.counts.verified,
+      provenanceTotal: provenanceEval.counts.total
     }
   };
 }

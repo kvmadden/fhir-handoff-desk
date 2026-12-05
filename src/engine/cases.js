@@ -1,7 +1,8 @@
-// Seven fictional specialty referral and prior authorization intake cases.
+// Eight fictional specialty referral and prior authorization intake cases.
 // Every patient, clinician, clinic, MRN, subscriber ID, and health plan is synthetic.
 
 import { CODE_SYSTEMS, PROFILES } from './terminology.js';
+import { buildProvenanceResource } from './provenance.js';
 
 export const SYNTHETIC_CASES = [
   {
@@ -197,6 +198,74 @@ export const SYNTHETIC_CASES = [
             requester: { reference: 'Practitioner/prac-301' },
             owner: { display: 'Suncoast Specialty Intake (Fictional)' }
           }
+        },
+        {
+          fullUrl: 'urn:uuid:provenance-prov-cov-301',
+          resource: buildProvenanceResource({
+            id: 'prov-cov-301',
+            targetRefs: ['Coverage/cov-301'],
+            factDomain: 'coverage-eligibility',
+            mode: 'claim_feed',
+            occurredDate: '2026-12-01',
+            recordedTimestamp: '2026-12-05T08:45:00Z',
+            authorDisplay: 'Meridian Eligibility 271 Feed (Fictional)',
+            sourceTrace: 'FHIR Coverage/cov-301 (271 eligibility feed)'
+          })
+        },
+        {
+          fullUrl: 'urn:uuid:provenance-prov-cond-301',
+          resource: buildProvenanceResource({
+            id: 'prov-cond-301',
+            targetRefs: ['Condition/cond-301'],
+            factDomain: 'clinical-indication',
+            mode: 'ehr_extract',
+            occurredDate: '2026-11-28',
+            recordedTimestamp: '2026-12-05T08:45:00Z',
+            authorRef: 'Practitioner/prac-301',
+            authorDisplay: 'Arjun Patel, MD (EHR Problem List)',
+            sourceTrace: 'FHIR Condition/cond-301 (ICD-10-CM E66.01)'
+          })
+        },
+        {
+          fullUrl: 'urn:uuid:provenance-prov-sev-301',
+          resource: buildProvenanceResource({
+            id: 'prov-sev-301',
+            targetRefs: ['Observation/obs-bmi-301'],
+            factDomain: 'disease-severity',
+            mode: 'ehr_extract',
+            occurredDate: '2026-11-28',
+            recordedTimestamp: '2026-12-05T08:45:00Z',
+            authorRef: 'Practitioner/prac-301',
+            authorDisplay: 'Arjun Patel, MD (EHR Vital Signs)',
+            sourceTrace: 'FHIR Observation/obs-bmi-301 (LOINC 39156-5)'
+          })
+        },
+        {
+          fullUrl: 'urn:uuid:provenance-prov-step-301',
+          resource: buildProvenanceResource({
+            id: 'prov-step-301',
+            targetRefs: ['QuestionnaireResponse/qr-301'],
+            factDomain: 'step-therapy',
+            mode: 'claim_feed',
+            occurredDate: '2026-11-05',
+            recordedTimestamp: '2026-12-05T08:45:00Z',
+            authorDisplay: 'Meridian Wellness Program Claim Feed (Fictional)',
+            sourceTrace: 'QuestionnaireResponse/qr-301#step-therapy-1'
+          })
+        },
+        {
+          fullUrl: 'urn:uuid:provenance-prov-lab-301',
+          resource: buildProvenanceResource({
+            id: 'prov-lab-301',
+            targetRefs: ['Observation/obs-a1c-301'],
+            factDomain: 'safety-labs',
+            mode: 'ehr_extract',
+            occurredDate: '2026-11-10',
+            recordedTimestamp: '2026-12-05T08:45:00Z',
+            authorRef: 'Practitioner/prac-301',
+            authorDisplay: 'Suncoast Reference Lab Interface (Fictional)',
+            sourceTrace: 'FHIR Observation/obs-a1c-301 (LOINC 4548-4)'
+          })
         }
       ]
     },
@@ -358,6 +427,35 @@ export const SYNTHETIC_CASES = [
       'NTE|1|CLINICAL|PRIOR_THERAPY:agent=Methotrexate,status=completed,start=2026-04-01,stop=2026-08-01,duration_weeks=17',
       'NTE|2|CLINICAL|SEVERITY:bsa_percent=18,level=severe',
       'NTE|3|PACKET|pages_received=1+2,pages_expected=2,ocr_confidence=99,unread_line_pct=0,signature=signed,broken_requester_ref=Practitioner/prac-999,protocol=risankizumab-psoriasis'
+    ].join('\n')
+  },
+  {
+    id: 'simone-beaulieu-provenance-gate',
+    patientDisplay: 'Simone Beaulieu',
+    specialty: 'Gastroenterology',
+    therapyShort: 'Ustekinumab 90 mg syringe',
+    protocolId: 'ustekinumab-crohns',
+    intakeChannel: 'HL7 v2.5.1 REF^I12 + AI Quote',
+    referenceDate: '2026-12-05',
+    scenarioSummary: 'Clinical thresholds appear met, yet step therapy relies on an unconfirmed OCR model quote, severity uses drifted definition v2025.3, and coverage provenance expired.',
+    hl7Message: [
+      'MSH|^~\\&|GI_EHR|SARASOTA_DIGESTIVE|INTAKE_HUB|BAY_SPECIALTY_RX|20261205102500||REF^I12^REF_I12|MSG-107|P|2.5.1',
+      'RF1|P^Pending|R^Routine|GI^Gastroenterology|WR^Written Report||REF-2026-107|20261205',
+      'PRD|RP^Referring Provider|Moreau^Claire^^^MD|220 Osprey Ave^^Sarasota^FL^34236||||1891745204^NPI',
+      'PID|1||MRN-94510^^^SARASOTA_GI^MR||Beaulieu^Simone^R||19850719|F|||814 Harbor Point Rd^^Sarasota^FL^34236',
+      'IN1|1|meridian-strict^Meridian Commercial PPO|PAYER-MERIDIAN-01|Meridian Regional Health Plan||||||||20260101||||||||||||||||||||||||SUB-4491027',
+      'DG1|1|I10|K50.00^Crohn disease of small intestine without complication^ICD10CM|Moderate to severe ileal Crohn disease|20261201|W',
+      'ORC|NW|ORD-107|||SC||||20261205102500|||1891745204^Moreau^Claire^^^^MD',
+      'OBR|1|ORD-107||99204^Gastroenterology biologic initiation consult^CPT|||20261205',
+      'RXO|847083^Ustekinumab 90 mg/mL subcutaneous syringe^RXNORM|90||mg^milligram^UCUM',
+      'OBX|1|CWE|71426-1^TB IGRA screen^LN||Negative||||||F|||20261118',
+      'OBX|2|CWE|5196-1^Hepatitis B surface antigen^LN||Non-reactive||||||F|||20261118',
+      'NTE|1|CLINICAL|PRIOR_THERAPY:agent=Adalimumab 40 mg biweekly,status=completed,start=2026-05-10,stop=2026-09-20,duration_weeks=19',
+      'NTE|2|CLINICAL|SEVERITY:level=moderate_to_severe_ileal_disease',
+      'NTE|3|PACKET|pages_received=1+2,pages_expected=2,ocr_confidence=96,unread_line_pct=1,signature=signed,protocol=ustekinumab-crohns',
+      'NTE|4|PROVENANCE|domain=step-therapy,mode=ocr_model_quote,def_version=2026.2,recorded=20261204,freshness_days=365,author=Attachment LLM Quote Extractor',
+      'NTE|5|PROVENANCE|domain=disease-severity,mode=ehr_extract,def_version=2025.3,recorded=20261125,freshness_days=90,author=Legacy GI Scoring Form',
+      'NTE|6|PROVENANCE|domain=coverage-eligibility,mode=claim_feed,def_version=2026.1,recorded=20260915,freshness_days=30,author=Stale Batch 271 Cache'
     ].join('\n')
   }
 ];

@@ -41,12 +41,21 @@ describe('HL7 Da Vinci PAS Request Bundle assembly and CLI verification', () => 
     assert.equal(held.closedLoopTask.output.length, 0);
   });
 
-  it('runs CLI --all --json and --case --pas --json cleanly from child process', () => {
+  it('runs CLI --all --json, --case --pas --json, and --roundtrip / --provenance flags cleanly from child process', () => {
     const allRaw = execFileSync(process.execPath, [cliPath, '--all', '--json'], { encoding: 'utf8' });
     const summary = JSON.parse(allRaw);
-    assert.equal(summary.length, 7);
+    assert.equal(summary.length, 8);
     assert.equal(summary[0].id, 'nadia-kowalski-ready');
     assert.equal(summary[0].readyForPas, true);
+    assert.equal(summary[0].roundTripDisposition, 'complete');
+    assert.equal(summary[0].x12ActionCode, 'A1');
+    assert.match(summary[0].authNumber, /^PA-MER-2026-/);
+
+    const simoneSummary = summary.find((s) => s.id === 'simone-beaulieu-provenance-gate');
+    assert.equal(simoneSummary.overallStatus, 'hold_provenance_review');
+    assert.equal(simoneSummary.readyForPas, false);
+    assert.equal(simoneSummary.roundTripDisposition, 'pended');
+    assert.equal(simoneSummary.x12ActionCode, 'A4');
 
     const singleRaw = execFileSync(
       process.execPath,
@@ -56,5 +65,15 @@ describe('HL7 Da Vinci PAS Request Bundle assembly and CLI verification', () => 
     const single = JSON.parse(singleRaw);
     assert.equal(single.validation.overallStatus, 'clinician_confirmation');
     assert.equal(single.pasBundle.entry[0].resource.resourceType, 'Claim');
+
+    const attestedRaw = execFileSync(
+      process.execPath,
+      [cliPath, '--case', 'simone-beaulieu-provenance-gate', '--confirm-provenance', '--roundtrip', '--json'],
+      { encoding: 'utf8' }
+    );
+    const attested = JSON.parse(attestedRaw);
+    assert.equal(attested.validation.overallStatus, 'ready_to_submit');
+    assert.equal(attested.roundTrip.payerResponse.disposition, 'complete');
+    assert.equal(attested.roundTrip.payerResponse.x12.hcr01Code, 'A1');
   });
 });

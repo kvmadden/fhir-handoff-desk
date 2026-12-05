@@ -2,6 +2,7 @@
 // Respects authentic HL7 v2 MSH-1 separator field indexing and attaches source segment provenance to every resource.
 
 import { CODE_SYSTEMS, PROFILES, LOINC_CATALOG } from './terminology.js';
+import { DEFINITION_STEWARD_REGISTRY, buildProvenanceResource } from './provenance.js';
 
 export function getHl7Field(segmentLine, fieldIndex) {
   const parts = segmentLine.split('|');
@@ -317,6 +318,7 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
   const structuredNotes = {
     priorTherapies: [],
     severity: {},
+    provenanceOverrides: {},
     packet: {
       pagesReceived: [1],
       pagesExpected: 1,
@@ -373,6 +375,20 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
       if (kv.protocol) structuredNotes.packet.protocolId = kv.protocol;
       if (kv.broken_requester_ref) structuredNotes.packet.brokenRequesterRef = kv.broken_requester_ref;
       structuredNotes.packet.sourceTrace = `NTE[${idx + 1}] (line ${nte.lineNum})`;
+    } else if (nteType === 'PROVENANCE' || comment.startsWith('PROVENANCE:')) {
+      const rawProv = comment.startsWith('PROVENANCE:') ? comment.slice('PROVENANCE:'.length) : comment;
+      const kv = parseKeyValuePairs(rawProv);
+      if (kv.domain) {
+        structuredNotes.provenanceOverrides[kv.domain] = {
+          mode: kv.mode || undefined,
+          definitionVersion: kv.def_version || undefined,
+          steward: kv.steward || undefined,
+          occurredDate: kv.recorded ? (parseHl7Date(kv.recorded).iso || kv.recorded) : undefined,
+          freshnessDays: kv.freshness_days ? Number(kv.freshness_days) : undefined,
+          authorDisplay: kv.author || undefined,
+          sourceTrace: `NTE[${idx + 1}] (line ${nte.lineNum}): PROVENANCE ${kv.domain}`
+        };
+      }
     }
   });
 
@@ -477,6 +493,7 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
   }
 
   // 7. Parse Observations from OBX
+  const observationEntries = [];
   obxLines.forEach((obx, idx) => {
     const valueType = getHl7Field(obx.line, 2).toUpperCase();
     const obx3 = splitComponents(getHl7Field(obx.line, 3));
@@ -516,7 +533,14 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
             valueString: rawValue
           })
     };
-    addEntry(obsResource, `OBX[${idx + 1}] (line ${obx.lineNum}): OBX-3 ${loincCode}, OBX-5 value, OBX-14 date`);
+    const trace = `OBX[${idx + 1}] (line ${obx.lineNum}): OBX-3 ${loincCode}, OBX-5 value, OBX-14 date`;
+    const obsRef = addEntry(obsResource, trace);
+    observationEntries.push({
+      ref: obsRef,
+      loincCode,
+      effectiveDate: obsDate.iso || referenceDate,
+      trace
+    });
   });
 
   // 8. Build Da Vinci DTR QuestionnaireResponse from structured clinical metadata
@@ -545,7 +569,8 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
     answer: [{ valueString: JSON.stringify(structuredNotes.packet) }]
   });
 
-  addEntry(
+  const qrTrace = nteLines.length > 0 ? `NTE[1..${nteLines.length}] structured intake notes` : 'MSH intake envelope';
+  const qrRef = addEntry(
     {
       resourceType: 'QuestionnaireResponse',
       id: 'qr-dtr-1',
@@ -555,7 +580,7 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
       authored: referenceDate,
       item: qrItems
     },
-    nteLines.length > 0 ? `NTE[1..${nteLines.length}] structured intake notes` : 'MSH intake envelope'
+    qrTrace
   );
 
   // 9. Build Closed-Loop Referral Task resource
@@ -584,6 +609,110 @@ export function translateHl7v2ToFhirBundle(hl7Text, options = {}) {
     },
     `MSH + ${rf1Line ? 'RF1' : 'ORC'} closed-loop handoff tracker`
   );
+
+  // 10. Emit linked HL7 FHIR R4 Provenance resources with steward and freshness metadata
+  const validAuthorRef =
+    referringPractitionerRef && !structuredNotes.packet.brokenRequesterRef
+      ? referringPractitionerRef
+      : undefined;
+  const provOverrides = structuredNotes.provenanceOverrides || {};
+
+  const emitDomainProvenance = (id, domain, targetRefs, defaultOccurred, defaultTrace, defaultMode = 'ehr_extract') => {
+    if (!targetRefs || targetRefs.length === 0) return;
+    const ov = provOverrides[domain] || {};
+    const canonical = DEFINITION_STEWARD_REGISTRY[domain];
+    const mode = ov.mode || defaultMode;
+    const provRes = buildProvenanceResource({
+      id,
+      targetRefs,
+      factDomain: domain,
+      mode,
+      definitionId: canonical.definitionId,
+      definitionVersion: ov.definitionVersion || canonical.canonicalVersion,
+      steward: ov.steward !== undefined ? ov.steward : canonical.steward,
+      occurredDate: ov.occurredDate || defaultOccurred || referenceDate,
+      recordedTimestamp: `${referenceDate}T09:30:00Z`,
+      freshnessDays: ov.freshnessDays ?? canonical.defaultFreshnessDays,
+      authorRef: mode === 'ehr_extract' || mode === 'clinician_confirmed' ? validAuthorRef : undefined,
+      authorDisplay:
+        ov.authorDisplay ||
+        (mode === 'claim_feed'
+          ? 'Payer Adjudicated Claim Feed'
+          : mode === 'ocr_model_quote'
+            ? 'Document OCR Quote Extractor'
+            : `${sendingFacility} EHR`),
+      sourceTrace: ov.sourceTrace || defaultTrace
+    });
+    addEntry(provRes, ov.sourceTrace || defaultTrace);
+  };
+
+  if (coverageRef) {
+    emitDomainProvenance(
+      'prov-coverage-1',
+      'coverage-eligibility',
+      [coverageRef],
+      referenceDate,
+      provenanceMap[coverageRef] || 'IN1 coverage segment',
+      'claim_feed'
+    );
+  }
+
+  if (conditionRefs.length > 0) {
+    emitDomainProvenance(
+      'prov-indication-1',
+      'clinical-indication',
+      conditionRefs,
+      referenceDate,
+      provenanceMap[conditionRefs[0]] || 'DG1 diagnosis segment',
+      'ehr_extract'
+    );
+  }
+
+  const severityObsRefs = observationEntries
+    .filter((o) => o.loincCode === '59460-6' || o.loincCode === '39156-5')
+    .map((o) => o.ref);
+  emitDomainProvenance(
+    'prov-severity-1',
+    'disease-severity',
+    [qrRef, ...severityObsRefs],
+    referenceDate,
+    structuredNotes.severity.sourceTrace || (severityObsRefs[0] ? provenanceMap[severityObsRefs[0]] : qrTrace),
+    'ehr_extract'
+  );
+
+  emitDomainProvenance(
+    'prov-step-therapy-1',
+    'step-therapy',
+    [qrRef],
+    referenceDate,
+    structuredNotes.priorTherapies[0]?.sourceTrace || qrTrace,
+    'ehr_extract'
+  );
+
+  const labObs = observationEntries.filter((o) => o.loincCode !== '59460-6' && o.loincCode !== '39156-5');
+  if (labObs.length > 0) {
+    const labOv = provOverrides['safety-labs'] || {};
+    labObs.forEach((lab, idx) => {
+      const canonical = DEFINITION_STEWARD_REGISTRY['safety-labs'];
+      const mode = labOv.mode || 'ehr_extract';
+      const provRes = buildProvenanceResource({
+        id: `prov-lab-${idx + 1}`,
+        targetRefs: [lab.ref],
+        factDomain: 'safety-labs',
+        mode,
+        definitionId: canonical.definitionId,
+        definitionVersion: labOv.definitionVersion || canonical.canonicalVersion,
+        steward: labOv.steward !== undefined ? labOv.steward : canonical.steward,
+        occurredDate: labOv.occurredDate || lab.effectiveDate || referenceDate,
+        recordedTimestamp: `${referenceDate}T09:30:00Z`,
+        freshnessDays: labOv.freshnessDays ?? canonical.defaultFreshnessDays,
+        authorRef: mode === 'ehr_extract' || mode === 'clinician_confirmed' ? validAuthorRef : undefined,
+        authorDisplay: labOv.authorDisplay || `${sendingFacility} Lab Interface`,
+        sourceTrace: labOv.sourceTrace || lab.trace
+      });
+      addEntry(provRes, labOv.sourceTrace || lab.trace);
+    });
+  }
 
   return {
     bundle: {

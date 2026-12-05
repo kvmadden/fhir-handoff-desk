@@ -9,8 +9,11 @@ const state = {
   selectedCaseId: SYNTHETIC_CASES[0].id,
   selectedPlanId: 'meridian-strict',
   activeMode: 'readiness',
+  activeRoundTripStage: 'response',
   queueFilter: 'all',
   hl7EditsByCase: {},
+  provenanceConfirmedByCase: {},
+  clinicianConfirmedByCase: {},
   parseError: null,
   copiedNotice: ''
 };
@@ -29,6 +32,8 @@ function overallBadge(overallStatus) {
       return { glyph: '✓', label: 'Ready for PAS', cls: 'pill-ok', tone: 'tone-ok', bucket: 'ready' };
     case 'clinician_confirmation':
       return { glyph: '+', label: 'Clinician confirm', cls: 'pill-warn', tone: 'tone-warn', bucket: 'confirm' };
+    case 'hold_provenance_review':
+      return { glyph: '×', label: 'Provenance gate', cls: 'pill-warn', tone: 'tone-warn', bucket: 'hold' };
     case 'action_clarify_evidence':
       return { glyph: '·', label: 'Clarify dates', cls: 'pill-warn', tone: 'tone-warn', bucket: 'hold' };
     case 'hold_incomplete_packet':
@@ -45,14 +50,27 @@ function overallBadge(overallStatus) {
 }
 
 function checkBadge(status) {
-  if (status === 'pass' || status === 'meets') {
-    return { glyph: '✓', label: status === 'meets' ? 'Meets' : 'Pass', cls: 'pill-ok' };
+  if (status === 'pass' || status === 'meets' || status === 'verified') {
+    const label = status === 'meets' ? 'Meets' : status === 'verified' ? 'Verified' : 'Pass';
+    return { glyph: '✓', label, cls: 'pill-ok' };
   }
   if (status === 'clinician_confirm') {
     return { glyph: '+', label: 'Clinician confirm', cls: 'pill-warn' };
   }
   if (status === 'uncertain') {
     return { glyph: '·', label: 'Uncertain', cls: 'pill-warn' };
+  }
+  if (status === 'unconfirmed_provenance') {
+    return { glyph: '×', label: 'Unconfirmed quote', cls: 'pill-warn' };
+  }
+  if (status === 'definition_drift') {
+    return { glyph: '×', label: 'Steward drift', cls: 'pill-err' };
+  }
+  if (status === 'expired_provenance') {
+    return { glyph: '×', label: 'Expired window', cls: 'pill-err' };
+  }
+  if (status === 'missing_provenance') {
+    return { glyph: '×', label: 'Missing Provenance', cls: 'pill-err' };
   }
   if (status === 'admin_gap') {
     return { glyph: '×', label: 'Admin gap', cls: 'pill-info' };
@@ -63,10 +81,25 @@ function checkBadge(status) {
   return { glyph: '×', label: 'Wire defect', cls: 'pill-err' };
 }
 
+function dtrStatusBadge(dtrStatus) {
+  if (dtrStatus === 'prefilled') return { glyph: '✓', label: 'Prefilled', cls: 'pill-ok' };
+  if (dtrStatus === 'needs_attestation') return { glyph: '+', label: 'Attest due', cls: 'pill-warn' };
+  if (dtrStatus === 'provenance_blocked') return { glyph: '×', label: 'Prov gate', cls: 'pill-warn' };
+  return { glyph: '×', label: 'Gap', cls: 'pill-err' };
+}
+
+function dispositionBadge(disposition) {
+  if (disposition === 'complete') return { glyph: '✓', label: '278 A1 Complete', cls: 'pill-ok' };
+  if (disposition === 'pended') return { glyph: '+', label: '278 A4 Pended', cls: 'pill-warn' };
+  return { glyph: '×', label: '278 A3 Error', cls: 'pill-err' };
+}
+
 function evaluateWithState(caseItem) {
   const customHl7 = state.hl7EditsByCase[caseItem.id];
   return evaluateCase(caseItem, {
     planId: state.selectedPlanId,
+    provenanceConfirmed: Boolean(state.provenanceConfirmedByCase[caseItem.id]),
+    clinicianConfirmed: Boolean(state.clinicianConfirmedByCase[caseItem.id]),
     ...(customHl7 ? { hl7Override: customHl7 } : {})
   });
 }
@@ -127,7 +160,7 @@ function renderQueue(allEvals) {
 
   const filterDefs = [
     { id: 'all', label: `All (${counts.all})` },
-    { id: 'hold', label: `Needs fix (${counts.hold})` },
+    { id: 'hold', label: `Holds (${counts.hold})` },
     { id: 'confirm', label: `Confirm (${counts.confirm})` },
     { id: 'ready', label: `Ready (${counts.ready})` }
   ];
@@ -172,7 +205,14 @@ function renderNextMove(activeEval) {
   const badge = overallBadge(v.overallStatus);
   const c = activeEval.caseItem;
 
-  const primaryBtnLabel = v.readyForPas ? 'Download Da Vinci PAS Bundle (.json)' : 'Copy clinic outreach note';
+  let primaryBtnLabel = 'Copy clinic outreach note';
+  if (v.overallStatus === 'hold_provenance_review') {
+    primaryBtnLabel = 'Confirm human provenance + steward sync';
+  } else if (v.overallStatus === 'clinician_confirmation') {
+    primaryBtnLabel = 'Confirm clinician severity sign-off';
+  } else if (v.readyForPas) {
+    primaryBtnLabel = 'Download Da Vinci PAS Bundle (.json)';
+  }
 
   card.className = `next-move-card ${badge.tone}`;
   card.innerHTML = `
@@ -205,6 +245,19 @@ function renderNextMove(activeEval) {
   });
 
   document.getElementById('primary-action-btn')?.addEventListener('click', async () => {
+    if (v.overallStatus === 'hold_provenance_review') {
+      state.provenanceConfirmedByCase[c.id] = true;
+      state.activeMode = 'provenance';
+      state.copiedNotice = '✓ Human provenance attestation recorded';
+      render();
+      return;
+    }
+    if (v.overallStatus === 'clinician_confirmation') {
+      state.clinicianConfirmedByCase[c.id] = true;
+      state.copiedNotice = '✓ Clinician severity confirmed';
+      render();
+      return;
+    }
     if (v.readyForPas) {
       const blob = new Blob([JSON.stringify(activeEval.pasBundle, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -259,7 +312,9 @@ function renderCheckRow(check) {
 
 function renderReadinessView(activeEval) {
   const v = activeEval.validation;
+  const c = activeEval.caseItem;
   const sources = v.protocol.sources || [];
+  const clinicianSigned = Boolean(state.clinicianConfirmedByCase[c.id]);
 
   return `
     <section class="panel-card">
@@ -268,6 +323,11 @@ function renderReadinessView(activeEval) {
           <h3 class="panel-title">Clinical criteria (${v.counts.clinicalMeets} of ${v.counts.clinicalTotal} aligned)</h3>
           <p class="panel-subtitle">${escapeHtml(v.protocol.medicationLabel)} · Rulebook: ${escapeHtml(v.plan.summary)}</p>
         </div>
+        ${
+          clinicianSigned
+            ? '<button type="button" class="btn-secondary" id="reset-clinician-btn">Reset clinician sign-off</button>'
+            : ''
+        }
       </div>
       <div class="check-list">
         ${v.clinicalChecks.map(renderCheckRow).join('')}
@@ -297,12 +357,368 @@ function renderReadinessView(activeEval) {
       <div class="panel-top">
         <div>
           <h3 class="panel-title">FHIR R4 and US NPI wire invariants (${v.counts.schemaPass} of ${v.counts.schemaTotal} passing)</h3>
-          <p class="panel-subtitle">Checks internal Bundle references, CMS 80840 NPI Luhn check digits, ICD-10-CM, RxNorm, and closed-loop Task linkage.</p>
+          <p class="panel-subtitle">Checks internal Bundle references (including Provenance targets), CMS 80840 NPI Luhn check digits, ICD-10-CM, RxNorm, and Task linkage.</p>
         </div>
       </div>
       <div class="check-list">
         ${v.schemaChecks.map(renderCheckRow).join('')}
       </div>
+    </section>
+  `;
+}
+
+function renderProvenanceRow(p) {
+  const b = checkBadge(p.status);
+  const f = p.freshness || {};
+  let meterHtml = '';
+  if (f.elapsedDays !== null && f.elapsedDays !== undefined && f.freshnessDays) {
+    const pct = Math.max(0, Math.min(100, Math.round((f.elapsedDays / f.freshnessDays) * 100)));
+    const expired = f.elapsedDays > f.freshnessDays || f.elapsedDays < 0;
+    meterHtml = `
+      <div class="recency-meter">
+        <div class="recency-track" aria-hidden="true">
+          <div class="recency-fill ${expired ? 'is-expired' : ''}" style="width: ${pct}%"></div>
+        </div>
+        <span class="recency-caption">${f.elapsedDays}d old / ${f.freshnessDays}d window · exp ${escapeHtml(f.expiresOn || 'n/a')}</span>
+      </div>
+    `;
+  }
+
+  const versionTag =
+    p.observedVersion === p.canonicalVersion
+      ? `def v${p.canonicalVersion}`
+      : `def v${p.observedVersion || 'none'} vs v${p.canonicalVersion}`;
+
+  return `
+    <div class="check-row">
+      <div class="check-row-head">
+        <span class="check-label">${escapeHtml(p.label)}</span>
+        <span class="pill ${b.cls}">${b.glyph} ${escapeHtml(b.label)}</span>
+      </div>
+      <div class="prov-meta-row">
+        <span class="meta-chip">mode: ${escapeHtml(p.mode)}</span>
+        <span class="meta-chip">${escapeHtml(versionTag)}</span>
+      </div>
+      <p class="check-detail">${escapeHtml(p.detail)}</p>
+      ${meterHtml}
+      <div class="check-trace">Steward: ${escapeHtml(p.steward)} · Trace: ${escapeHtml(p.sourceTrace)}</div>
+    </div>
+  `;
+}
+
+function renderProvenanceView(activeEval) {
+  const v = activeEval.validation;
+  const c = activeEval.caseItem;
+  const hasBlocks = v.provenanceChecks.some((p) => p.blocksAutomation);
+  const isConfirmed = Boolean(state.provenanceConfirmedByCase[c.id]);
+  const provenanceResources = (activeEval.intakeBundle.entry || [])
+    .map((e) => e.resource)
+    .filter((r) => r && r.resourceType === 'Provenance');
+
+  return `
+    <section class="panel-card">
+      <div class="panel-top">
+        <div>
+          <h3 class="panel-title">HL7 FHIR R4 Provenance and steward gating (${v.counts.provenanceVerified} of ${v.counts.provenanceTotal} verified)</h3>
+          <p class="panel-subtitle">Blocks downstream PAS automation when facts rely on unconfirmed OCR/model quotes, expired provenance windows, or drifted steward definition versions.</p>
+        </div>
+      </div>
+
+      ${
+        isConfirmed
+          ? `
+        <div class="panel-actions">
+          <span class="pill pill-ok">✓ Human provenance attestation active</span>
+          <button type="button" class="btn-secondary" id="reset-prov-btn">Reset to intake provenance</button>
+        </div>
+      `
+          : ''
+      }
+
+      <div class="check-list">
+        ${v.provenanceChecks.map(renderProvenanceRow).join('')}
+      </div>
+
+      <details class="json-disclosure">
+        <summary>Inspect linked FHIR R4 Provenance resources (${provenanceResources.length} entries)</summary>
+        <pre class="code-output">${escapeHtml(JSON.stringify(provenanceResources, null, 2))}</pre>
+      </details>
+    </section>
+  `;
+}
+
+function renderRoundTripSpotlight(activeEval) {
+  const rt = activeEval.roundTrip;
+  const c = activeEval.caseItem;
+  const stage = state.activeRoundTripStage;
+
+  if (stage === 'crd') {
+    const card = rt.crd.card;
+    const covInfo = card.coverageInformation;
+    const crdPill = rt.crd.stageState === 'done'
+      ? '<span class="pill pill-ok">✓ CRD hook evaluated</span>'
+      : '<span class="pill pill-err">× Blocked on wire</span>';
+
+    return `
+      <div class="stage-spotlight">
+        <div class="check-row-head">
+          <h4 class="panel-title">Stage 1 · Da Vinci CRD order-select coverage card</h4>
+          ${crdPill}
+        </div>
+        <p class="check-detail">${escapeHtml(card.detail)}</p>
+        <div class="kv-grid">
+          <div class="kv-cell">
+            <div class="kv-key">CDS Hooks trigger</div>
+            <div class="kv-val kv-mono">${escapeHtml(rt.crd.hook)}</div>
+          </div>
+          <div class="kv-cell">
+            <div class="kv-key">CMS-0057-F decision turnaround</div>
+            <div class="kv-val">${escapeHtml(covInfo.cms0057Sla.maxDaysLabel)} (by ${escapeHtml(covInfo.cms0057Sla.decisionDeadlineDate)})</div>
+          </div>
+          <div class="kv-cell">
+            <div class="kv-key">Prior authorization required</div>
+            <div class="kv-val">${covInfo.paRequired ? 'Yes · Clinical DTR required' : 'No'}</div>
+          </div>
+          <div class="kv-cell">
+            <div class="kv-key">DTR canonical Questionnaire</div>
+            <div class="kv-val kv-mono">${escapeHtml(covInfo.questionnaireCanonical)}</div>
+          </div>
+        </div>
+        <details class="json-disclosure">
+          <summary>Inspect Da Vinci CRD order-select request and CDS Hooks card JSON</summary>
+          <pre class="code-output">${escapeHtml(JSON.stringify(rt.crd, null, 2))}</pre>
+        </details>
+      </div>
+    `;
+  }
+
+  if (stage === 'dtr') {
+    const dtr = rt.dtr;
+    const dtrPill =
+      dtr.status === 'complete'
+        ? '<span class="pill pill-ok">✓ DTR prefill complete</span>'
+        : dtr.status === 'awaiting_clinician_confirm'
+          ? '<span class="pill pill-warn">+ Clinician confirm due</span>'
+          : '<span class="pill pill-err">× Gaps or provenance hold</span>';
+
+    const qrResource = (activeEval.intakeBundle.entry || [])
+      .map((e) => e.resource)
+      .find((r) => r && r.resourceType === 'QuestionnaireResponse');
+
+    return `
+      <div class="stage-spotlight">
+        <div class="check-row-head">
+          <h4 class="panel-title">Stage 2 · Da Vinci DTR QuestionnaireResponse prefill (${dtr.prefilledCount} of ${dtr.totalCount} verified)</h4>
+          ${dtrPill}
+        </div>
+        <p class="panel-subtitle panel-subtitle-spaced">Prefills clinical criteria from EHR and claim feeds while checking Provenance freshness and steward version alignment.</p>
+        <div class="check-list">
+          ${dtr.items
+            .map((item) => {
+              const b = dtrStatusBadge(item.dtrStatus);
+              return `
+                <div class="check-row">
+                  <div class="check-row-head">
+                    <span class="check-label">${escapeHtml(item.label)}</span>
+                    <span class="pill ${b.cls}">${b.glyph} ${escapeHtml(b.label)}</span>
+                  </div>
+                  <div class="prov-meta-row">
+                    <span class="meta-chip">mode: ${escapeHtml(item.provenanceMode)}</span>
+                    <span class="meta-chip">def v${escapeHtml(item.definitionVersion)}</span>
+                  </div>
+                  <p class="check-detail">${escapeHtml(item.detail)}</p>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+        <details class="json-disclosure">
+          <summary>Inspect Da Vinci DTR QuestionnaireResponse resource JSON</summary>
+          <pre class="code-output">${escapeHtml(JSON.stringify(qrResource || dtr, null, 2))}</pre>
+        </details>
+      </div>
+    `;
+  }
+
+  if (stage === 'pas') {
+    const pas = rt.pas;
+    const pasPill = pas.transmittable
+      ? '<span class="pill pill-ok">✓ Cleared for $submit</span>'
+      : '<span class="pill pill-warn">× Held pre-submission</span>';
+
+    return `
+      <div class="stage-spotlight">
+        <div class="check-row-head">
+          <h4 class="panel-title">Stage 3 · Da Vinci PAS Request Bundle (Claim use="preauthorization")</h4>
+          ${pasPill}
+        </div>
+        <p class="check-detail">Bundles Claim/pas-claim-1 at entry 0 alongside Patient, Coverage, Practitioner, DTR QuestionnaireResponse, LOINC Observations, and linked FHIR R4 Provenance records.</p>
+        <div class="kv-grid">
+          <div class="kv-cell">
+            <div class="kv-key">PAS Bundle profile</div>
+            <div class="kv-val kv-mono">profile-pas-request-bundle</div>
+          </div>
+          <div class="kv-cell">
+            <div class="kv-key">Bundled FHIR entries</div>
+            <div class="kv-val">${pas.entryCount} entries (${pas.supportingInfoCount} supportingInfo · ${pas.provenanceCount} Provenance)</div>
+          </div>
+          <div class="kv-cell">
+            <div class="kv-key">Focal entry[0] resource</div>
+            <div class="kv-val kv-mono">${escapeHtml(pas.claimId)} (use="${escapeHtml(pas.use)}")</div>
+          </div>
+          <div class="kv-cell">
+            <div class="kv-key">Closed-loop Task status</div>
+            <div class="kv-val kv-mono">${escapeHtml(activeEval.closedLoopTask.status)}</div>
+          </div>
+        </div>
+        <details class="json-disclosure">
+          <summary>Inspect Da Vinci PAS Request Bundle and Closed-Loop Task JSON</summary>
+          <pre class="code-output">${escapeHtml(JSON.stringify({ pasBundle: activeEval.pasBundle, closedLoopTask: activeEval.closedLoopTask }, null, 2))}</pre>
+        </details>
+      </div>
+    `;
+  }
+
+  // Default stage: Stage 4 Payer ClaimResponse + X12 278 Disposition
+  const pr = rt.payerResponse;
+  const dispBadge = dispositionBadge(pr.disposition);
+  const canAttestProv = activeEval.validation.overallStatus === 'hold_provenance_review';
+  const canAttestClin = activeEval.validation.overallStatus === 'clinician_confirmation';
+
+  return `
+    <div class="stage-spotlight">
+      <div class="check-row-head">
+        <h4 class="panel-title">Stage 4 · Payer ClaimResponse and X12 278 adjudication</h4>
+        <span class="pill ${dispBadge.cls}">${dispBadge.glyph} ${escapeHtml(dispBadge.label)}</span>
+      </div>
+      <p class="check-detail">${escapeHtml(pr.claimResponse.disposition)}</p>
+
+      <div class="kv-grid">
+        <div class="kv-cell">
+          <div class="kv-key">FHIR ClaimResponse.outcome</div>
+          <div class="kv-val kv-mono">${
+            pr.fhirOutcome === pr.disposition
+              ? escapeHtml(pr.fhirOutcome)
+              : `${escapeHtml(pr.fhirOutcome)} (FHIR code for ${escapeHtml(pr.disposition)})`
+          }</div>
+        </div>
+        <div class="kv-cell">
+          <div class="kv-key">X12 005010X217 (278) HCR01</div>
+          <div class="kv-val">${escapeHtml(pr.x12.hcr01Code)} · ${escapeHtml(pr.x12.hcr01Label)}</div>
+        </div>
+        <div class="kv-cell">
+          <div class="kv-key">${
+            pr.disposition === 'complete'
+              ? 'Prior authorization number (preAuthRef)'
+              : pr.disposition === 'pended'
+                ? 'X12 PWK01 pended attachment type'
+                : 'X12 AAA gateway reject codes'
+          }</div>
+          <div class="kv-val kv-mono">${
+            pr.disposition === 'complete'
+              ? `${escapeHtml(pr.authNumber)} (${escapeHtml(pr.effectivePeriod.start)} to ${escapeHtml(pr.effectivePeriod.end)})`
+              : pr.disposition === 'pended'
+                ? `PWK ${escapeHtml(pr.x12.pwkAttachmentType.code)} · ${escapeHtml(pr.x12.pwkAttachmentType.label)}`
+                : escapeHtml(pr.x12.aaaRejectCodes.map((a) => `AAA ${a.code}: ${a.label}`).join(' | '))
+          }</div>
+        </div>
+        <div class="kv-cell">
+          <div class="kv-key">CMS-0057-F SLA window</div>
+          <div class="kv-val">${escapeHtml(pr.sla.maxDaysLabel)} · due ${escapeHtml(pr.sla.decisionDeadlineDate)}</div>
+        </div>
+      </div>
+
+      ${
+        pr.disposition === 'pended' && pr.requestedItems?.length
+          ? `
+        <div class="draft-box">
+          <strong>Pended documentation request (CommunicationRequest/commreq-pas-pend-1):</strong>
+          <ul class="sources-list">
+            ${pr.requestedItems.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+          </ul>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        pr.disposition === 'error' && pr.x12.aaaRejectCodes?.length
+          ? `
+        <div class="draft-box">
+          <strong>Gateway wire validation rejections (X12 278 AAA):</strong>
+          <ul class="sources-list">
+            ${pr.x12.aaaRejectCodes.map((a) => `<li><strong>AAA ${escapeHtml(a.code)}:</strong> ${escapeHtml(a.detail)}</li>`).join('')}
+          </ul>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        canAttestProv || canAttestClin
+          ? `
+        <div class="panel-actions panel-actions-compact">
+          ${
+            canAttestProv
+              ? `<button type="button" class="btn-secondary" id="rt-attest-prov-btn">Apply human provenance attestation + re-run 278</button>`
+              : `<button type="button" class="btn-secondary" id="rt-attest-clin-btn">Apply clinician severity sign-off + re-run 278</button>`
+          }
+        </div>
+      `
+          : ''
+      }
+
+      <details class="json-disclosure">
+        <summary>Inspect Da Vinci PAS Response Bundle (ClaimResponse${pr.pendedDocumentationRequest ? ' + CommunicationRequest' : ''}) JSON</summary>
+        <pre class="code-output">${escapeHtml(JSON.stringify(pr.responseBundle, null, 2))}</pre>
+      </details>
+    </div>
+  `;
+}
+
+function renderRoundTripView(activeEval) {
+  const rt = activeEval.roundTrip;
+  const stageDefs = [
+    { id: 'crd', num: '1', title: 'CRD order-select', sub: rt.steps[0].label, state: rt.steps[0].state },
+    { id: 'dtr', num: '2', title: 'DTR prefill', sub: rt.steps[1].label, state: rt.steps[1].state },
+    { id: 'pas', num: '3', title: 'PAS Claim', sub: rt.steps[2].label, state: rt.steps[2].state },
+    { id: 'response', num: '4', title: 'ClaimResponse', sub: rt.steps[3].label, state: rt.steps[3].state }
+  ];
+
+  const stripHtml = [];
+  stageDefs.forEach((s, idx) => {
+    const selectedCls = state.activeRoundTripStage === s.id ? 'is-selected' : '';
+    const pillCls = s.state === 'done' ? 'pill-ok' : s.state === 'active' ? 'pill-warn' : 'pill-err';
+    const glyph = s.state === 'done' ? '✓' : s.state === 'active' ? '+' : '×';
+    stripHtml.push(`
+      <button type="button" class="rt-stage-btn ${selectedCls}" data-rt-stage="${s.id}">
+        <div class="rt-stage-head">
+          <span class="rt-stage-title">${s.num}. ${escapeHtml(s.title)}</span>
+          <span class="pill ${pillCls}">${glyph}</span>
+        </div>
+        <span class="rt-stage-sub">${escapeHtml(s.sub)}</span>
+      </button>
+    `);
+    if (idx < stageDefs.length - 1) {
+      stripHtml.push('<span class="rt-arrow rt-arrow-right" aria-hidden="true">→</span>');
+      stripHtml.push('<span class="rt-arrow rt-arrow-down" aria-hidden="true">↓</span>');
+    }
+  });
+
+  return `
+    <section class="panel-card">
+      <div class="panel-top">
+        <div>
+          <h3 class="panel-title">CMS-0057-F prior authorization API round-trip</h3>
+          <p class="panel-subtitle">End-to-end Da Vinci CRD, DTR, and PAS workflow with X12 278 adjudication. Select any stage to inspect its contract.</p>
+        </div>
+      </div>
+
+      <div class="roundtrip-strip" role="group" aria-label="CMS-0057-F prior authorization round-trip stages">
+        ${stripHtml.join('')}
+      </div>
+
+      ${renderRoundTripSpotlight(activeEval)}
     </section>
   `;
 }
@@ -318,7 +734,7 @@ function renderTranslatorView(activeEval) {
         <div class="panel-top">
           <div>
             <h3 class="panel-title">Native HL7 FHIR R4 EHR intake bundle</h3>
-            <p class="panel-subtitle">${escapeHtml(c.patientDisplay)} arrived directly as an HL7 FHIR R4 Bundle (${activeEval.intakeBundle.entry.length} resources). Select any HL7 v2 case in the queue to edit pipe-delimited segments live.</p>
+            <p class="panel-subtitle">${escapeHtml(c.patientDisplay)} arrived directly as an HL7 FHIR R4 Bundle (${activeEval.intakeBundle.entry.length} resources including linked Provenance). Select any HL7 v2 case in the queue to edit pipe-delimited segments live.</p>
           </div>
         </div>
         <pre class="code-output">${escapeHtml(JSON.stringify(activeEval.intakeBundle, null, 2))}</pre>
@@ -331,14 +747,14 @@ function renderTranslatorView(activeEval) {
       <div class="panel-top">
         <div>
           <h3 class="panel-title">Live HL7 v2.5.1 (${escapeHtml(activeEval.metadata.messageType)}) to HL7 FHIR R4 Bundle translator</h3>
-          <p class="panel-subtitle">Edit any segment field (PID-7 DOB, PRD-7 NPI, IN1-36 subscriber ID, OBX-14 lab date, or NTE packet metadata) and run deterministic normalization.</p>
+          <p class="panel-subtitle">Edit any segment field (PID-7 DOB, PRD-7 NPI, IN1-36 subscriber ID, OBX-14 lab date, or NTE packet and PROVENANCE metadata) and run deterministic normalization.</p>
         </div>
       </div>
       <div class="quick-mutations">
         <button type="button" class="btn-secondary" id="apply-hl7-btn">Translate + re-run checks</button>
         <button type="button" class="btn-secondary" id="reset-hl7-btn">Reset to original message</button>
       </div>
-      ${state.parseError ? `<p class="check-detail" style="color: var(--err-ink); margin-bottom: 10px;">× ${escapeHtml(state.parseError)}</p>` : ''}
+      ${state.parseError ? `<p class="check-detail parse-error-msg">× ${escapeHtml(state.parseError)}</p>` : ''}
       <div class="translator-grid">
         <div>
           <label for="hl7-textarea" class="plan-label">Inbound HL7 v2.5.1 pipe-delimited message</label>
@@ -353,30 +769,9 @@ function renderTranslatorView(activeEval) {
   `;
 }
 
-function renderPasView(activeEval) {
-  return `
-    <section class="panel-card">
-      <div class="panel-top">
-        <div>
-          <h3 class="panel-title">HL7 Da Vinci PAS Request Bundle (Claim use="preauthorization")</h3>
-          <p class="panel-subtitle">Profile: ${escapeHtml(activeEval.pasBundle.meta.profile[0])} · ${activeEval.pasBundle.entry.length} bundled entries with Claim first.</p>
-        </div>
-      </div>
-      <div class="translator-grid">
-        <div>
-          <span class="plan-label">Da Vinci PAS Request Bundle JSON</span>
-          <pre class="code-output">${escapeHtml(JSON.stringify(activeEval.pasBundle, null, 2))}</pre>
-        </div>
-        <div>
-          <span class="plan-label">Closed-loop FHIR R4 Referral Task</span>
-          <pre class="code-output">${escapeHtml(JSON.stringify(activeEval.closedLoopTask, null, 2))}</pre>
-        </div>
-      </div>
-    </section>
-  `;
-}
-
 function bindDeskEvents(activeEval) {
+  const caseId = activeEval.caseItem.id;
+
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     const mode = btn.getAttribute('data-mode');
     const isActive = mode === state.activeMode;
@@ -389,6 +784,43 @@ function bindDeskEvents(activeEval) {
     };
   });
 
+  document.querySelectorAll('.rt-stage-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeRoundTripStage = btn.getAttribute('data-rt-stage');
+      render();
+    });
+  });
+
+  document.getElementById('confirm-prov-btn')?.addEventListener('click', () => {
+    state.provenanceConfirmedByCase[caseId] = true;
+    state.copiedNotice = '✓ Human provenance attestation recorded';
+    render();
+  });
+
+  document.getElementById('reset-prov-btn')?.addEventListener('click', () => {
+    delete state.provenanceConfirmedByCase[caseId];
+    state.copiedNotice = '';
+    render();
+  });
+
+  document.getElementById('reset-clinician-btn')?.addEventListener('click', () => {
+    delete state.clinicianConfirmedByCase[caseId];
+    state.copiedNotice = '';
+    render();
+  });
+
+  document.getElementById('rt-attest-prov-btn')?.addEventListener('click', () => {
+    state.provenanceConfirmedByCase[caseId] = true;
+    state.copiedNotice = '✓ Provenance attested and 278 re-adjudicated';
+    render();
+  });
+
+  document.getElementById('rt-attest-clin-btn')?.addEventListener('click', () => {
+    state.clinicianConfirmedByCase[caseId] = true;
+    state.copiedNotice = '✓ Clinician sign-off recorded and 278 certified';
+    render();
+  });
+
   document.getElementById('apply-hl7-btn')?.addEventListener('click', () => {
     const textarea = document.getElementById('hl7-textarea');
     if (!textarea) return;
@@ -397,7 +829,7 @@ function bindDeskEvents(activeEval) {
         planId: state.selectedPlanId,
         hl7Override: textarea.value
       });
-      state.hl7EditsByCase[activeEval.caseItem.id] = textarea.value;
+      state.hl7EditsByCase[caseId] = textarea.value;
       state.parseError = null;
       state.copiedNotice = '✓ Re-translated HL7 v2 message';
       render();
@@ -408,7 +840,7 @@ function bindDeskEvents(activeEval) {
   });
 
   document.getElementById('reset-hl7-btn')?.addEventListener('click', () => {
-    delete state.hl7EditsByCase[activeEval.caseItem.id];
+    delete state.hl7EditsByCase[caseId];
     state.parseError = null;
     state.copiedNotice = '';
     render();
@@ -426,10 +858,12 @@ function render() {
   renderNextMove(activeEval);
 
   const bodyEl = document.getElementById('desk-body');
-  if (state.activeMode === 'translator') {
+  if (state.activeMode === 'provenance') {
+    bodyEl.innerHTML = renderProvenanceView(activeEval);
+  } else if (state.activeMode === 'roundtrip') {
+    bodyEl.innerHTML = renderRoundTripView(activeEval);
+  } else if (state.activeMode === 'translator') {
     bodyEl.innerHTML = renderTranslatorView(activeEval);
-  } else if (state.activeMode === 'pas') {
-    bodyEl.innerHTML = renderPasView(activeEval);
   } else {
     bodyEl.innerHTML = renderReadinessView(activeEval);
   }

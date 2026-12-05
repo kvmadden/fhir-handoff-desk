@@ -1,8 +1,8 @@
 {
   "name": "fhir-handoff-desk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Clinical interoperability workbench and deterministic validator for closed-loop specialty referrals and prior authorizations across HL7 v2.5.1, HL7 FHIR R4, and HL7 Da Vinci PAS.",
+  "description": "Clinical interoperability workbench and deterministic validator for closed-loop specialty referrals, HL7 FHIR R4 Provenance steward gating, and CMS-0057-F prior authorization round-trips across HL7 v2.5.1, CRD, DTR, and Da Vinci PAS.",
   "type": "module",
   "bin": {
     "fhir-handoff": "./bin/fhir-handoff.mjs"

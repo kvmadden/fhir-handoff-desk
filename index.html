@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FHIR Handoff Desk · Specialty Referral and Prior Authorization Workbench</title>
-  <meta name="description" content="Deterministic HL7 v2.5.1, HL7 FHIR R4, and HL7 Da Vinci PAS pre-submission readiness desk for closed-loop specialty referrals and prior authorizations on synthetic patients.">
+  <meta name="description" content="Deterministic HL7 v2.5.1, HL7 FHIR R4 Provenance steward gating, and CMS-0057-F Da Vinci CRD, DTR, and PAS prior authorization round-trip workbench on synthetic patients.">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -24,7 +24,7 @@
           </span>
           <h1 class="brand-title">FHIR Handoff Desk</h1>
         </div>
-        <p class="brand-sub">Closed-loop HL7 v2.5.1, FHIR R4, and Da Vinci PAS pre-submission verification for specialty referrals</p>
+        <p class="brand-sub">Closed-loop HL7 v2.5.1, FHIR R4 Provenance steward gating, and CMS-0057-F prior authorization round-trip</p>
       </div>
 
       <div class="plan-picker">
@@ -54,11 +54,14 @@
           <button type="button" role="tab" class="mode-btn is-active" data-mode="readiness" aria-selected="true">
             Readiness check
           </button>
+          <button type="button" role="tab" class="mode-btn" data-mode="provenance" aria-selected="false">
+            Provenance + steward
+          </button>
+          <button type="button" role="tab" class="mode-btn" data-mode="roundtrip" aria-selected="false">
+            CMS-0057-F round-trip
+          </button>
           <button type="button" role="tab" class="mode-btn" data-mode="translator" aria-selected="false">
             HL7 v2 to FHIR R4
-          </button>
-          <button type="button" role="tab" class="mode-btn" data-mode="pas" aria-selected="false">
-            Da Vinci PAS + Task
           </button>
         </nav>
 
@@ -70,7 +73,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <p class="footer-note">
-        Screens are demos with fictional data. Aligned to HL7 v2.5.1, HL7 FHIR R4, and HL7 Da Vinci CRD, DTR, and PAS implementation guides. Not validated for clinical use.
+        Screens are demos with fictional data. Aligned to HL7 v2.5.1, HL7 FHIR R4 Provenance, CMS-0057-F, and HL7 Da Vinci CRD, DTR, and PAS implementation guides. Not validated for clinical use.
       </p>
       <p class="footer-links">
         <a href="https://github.com/kvmadden/fhir-handoff-desk">Source and tests</a>
