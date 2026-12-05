@@ -17,7 +17,7 @@ describe('UI layout invariants and clinical edge cases', () => {
     const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
     assert.equal(/text-overflow\s*:\s*ellipsis/i.test(css), false, 'Ellipsis truncation is banned');
     assert.equal(/line-clamp/i.test(css), false, 'Line clamping is banned');
-    assert.match(css, /\.pill\s*\{[\s\S]*?padding:\s*5px\s+11px/);
+    assert.match(css, /\.pill\s*\{[\s\S]*?padding:\s*5px\s+12px/);
     assert.match(css, /\.flow-pill\s*\{[\s\S]*?padding:\s*5px\s+12px/);
     assert.match(css, /@media\s*\(max-width:\s*980px\)[\s\S]*?\.pipeline-strip\s*\{[\s\S]*?flex-direction:\s*column/);
   });

@@ -1,13 +1,158 @@
 import {
   SYNTHETIC_CASES,
   listPlanProfiles,
-  getPlanProfile,
   getCaseById,
   evaluateCase
 } from '../engine/index.js';
 
+export const PUBLISHED_BENCHMARKS = {
+  manualPaCost: 14.49,
+  providerManualCost: 10.92,
+  planManualCost: 3.57,
+  electronicPaCost: 3.64,
+  avgReworkMinutes: 16
+};
+
+export const WALKTHROUGH_PRESETS = [
+  {
+    id: 'simone-alvarez',
+    patient: 'Simone Alvarez',
+    rx: 'Dupixent 300 mg',
+    tag: 'AI quote needs sign-off',
+    workbenchCaseId: 'simone-beaulieu-provenance-gate',
+    workbenchMode: 'provenance',
+    todaySummary: 'Clearinghouse flags an unverified chart extract as a generic pend, triggering a 7 to 10 day fax and phone callback chase.',
+    quoteText: 'Chart p.2 (AI/OCR extract): Completed 8-week topical tacrolimus 0.1% trial with persistent severe atopic dermatitis, EASI 22.4.'
+  },
+  {
+    id: 'owen-lindqvist',
+    patient: 'Owen Lindqvist',
+    rx: 'Skyrizi 150 mg',
+    tag: 'Broken order wire',
+    workbenchCaseId: 'owen-lindqvist-interface-defect',
+    workbenchMode: 'roundtrip',
+    todaySummary: 'Legacy EHR sends free-text drug name and an invalid NPI check digit, returning an opaque gateway reject days later.',
+    wireFixNote: 'Mapped free-text order to RxNorm 2166041 and verified 10-digit CMS NPI Luhn check digit.'
+  },
+  {
+    id: 'nadia-kowalski',
+    patient: 'Nadia Kowalski',
+    rx: 'Wegovy 2.4 mg',
+    tag: 'Clean GLP-1 packet',
+    workbenchCaseId: 'nadia-kowalski-ready',
+    workbenchMode: 'roundtrip',
+    todaySummary: 'Even complete GLP-1 packets wait in manual fax queues when clinics lack a structured FHIR prior auth channel.'
+  }
+];
+
+export const WEEK1_DATA_BUCKETS = [
+  {
+    id: 'already-has',
+    step: 'Bucket 1',
+    title: 'Likely already has',
+    sourceTag: 'Week-1 SQL & gateway logs',
+    pillClass: 'pill-ok',
+    cardClass: '',
+    subtitle: 'Queryable in Week 1 from existing prior-auth intake tables and clearinghouse logs.',
+    items: [
+      {
+        lead: 'First-pass approval vs pend rate',
+        detail: 'Current initial prior-auth certification share vs pended hold share split by specialty and GLP-1 drug class.'
+      },
+      {
+        lead: 'Gateway reject code split',
+        detail: 'Rejections separated into syntax or coding defects vs missing clinical attachments vs clinical criteria fails.'
+      },
+      {
+        lead: 'Fax retry count per Rx',
+        detail: 'Outbound and inbound fax transmissions per pended prescription before final payer determination.'
+      },
+      {
+        lead: '14-day patient abandonment rate',
+        detail: 'Share of prescriptions never dispensed within 14 days after an initial prior-auth pend.'
+      }
+    ]
+  },
+  {
+    id: 'could-find',
+    step: 'Bucket 2',
+    title: 'Could find',
+    sourceTag: 'Partner & payer specs',
+    pillClass: 'pill-info',
+    cardClass: 'is-find',
+    subtitle: 'Compiled from payer developer portals, medical policy PDFs, and clearinghouse companion guides.',
+    items: [
+      {
+        lead: 'Top-10 payer CMS-0057-F API dates',
+        detail: 'Payer HL7 FHIR CRD, DTR, and PAS sandbox availability and January 2027 production cutover schedules.'
+      },
+      {
+        lead: 'Drug-by-drug lab lookback windows',
+        detail: 'Plan recency limits (90, 180, or 365 days) for TB IGRA, eGFR, HbA1c, and hepatitis B safety labs.'
+      },
+      {
+        lead: 'X12 278 clearinghouse translation maps',
+        detail: 'Field mappings between FHIR ClaimResponse outcomes and X12 278 HCR01, AAA reject, and PWK attachment codes.'
+      }
+    ]
+  },
+  {
+    id: 'would-pull',
+    step: 'Bucket 3',
+    title: 'Would have to pull',
+    sourceTag: 'Bench & pilot measurement',
+    pillClass: 'pill-warn',
+    cardClass: 'is-pull',
+    subtitle: 'Measured prospectively during a bounded shadow replay and matched-queue intake pilot.',
+    items: [
+      {
+        lead: 'Coordinator & pharmacist minutes per pend',
+        detail: 'Timed staff rework minutes spent chasing chart notes, lab dates, and payer callbacks per pended referral today.'
+      },
+      {
+        lead: 'Reviewer catch rate on AI/OCR quotes',
+        detail: 'Share of AI-extracted chart quotes modified or rejected during pharmacist verification before submission.'
+      },
+      {
+        lead: 'Matched-queue pilot & 0-quote hard stop',
+        detail: 'Paired queue measuring turnaround hours and fill pull-through under a 0-unverified-AI-quote hard stop rule.'
+      }
+    ]
+  }
+];
+
+export function computePaReworkModel(monthlyVolume = 2500, pendPct = 40) {
+  const cleanVol = Math.max(100, Math.min(100000, Number(monthlyVolume) || 2500));
+  const cleanPct = Math.max(5, Math.min(95, Number(pendPct) || 40));
+  const monthlyPended = Math.round(cleanVol * (cleanPct / 100));
+  const annualPended = monthlyPended * 12;
+  const annualManualCost = Math.round(annualPended * PUBLISHED_BENCHMARKS.manualPaCost);
+  const annualElectronicCost = Math.round(annualPended * PUBLISHED_BENCHMARKS.electronicPaCost);
+  const annualCostGap = annualManualCost - annualElectronicCost;
+  const annualReworkHours = Math.round((annualPended * PUBLISHED_BENCHMARKS.avgReworkMinutes) / 60);
+  const fteEquivalent = Number((annualReworkHours / 2080).toFixed(1));
+
+  return {
+    monthlyVolume: cleanVol,
+    pendPct: cleanPct,
+    monthlyPended,
+    annualPended,
+    annualManualCost,
+    annualElectronicCost,
+    annualCostGap,
+    annualReworkHours,
+    fteEquivalent
+  };
+}
+
 const state = {
-  activeView: 'overview',
+  activeView: 'pitch',
+  walkthroughPresetId: 'simone-alvarez',
+  walkthroughLens: 'precheck',
+  simoneQuoteSigned: false,
+  owenWireFixed: false,
+  calcMonthlyVolume: 2500,
+  calcPendPct: 40,
   selectedCaseId: SYNTHETIC_CASES[0].id,
   selectedPlanId: 'meridian-strict',
   activeMode: 'readiness',
@@ -20,8 +165,6 @@ const state = {
   copiedNotice: ''
 };
 
-let lastViewportNarrow = typeof window !== 'undefined' ? window.innerWidth <= 640 : false;
-
 function escapeHtml(text) {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
@@ -30,9 +173,12 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function countWord(n) {
-  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
-  return words[n] || String(n);
+function formatUsd(n) {
+  return '$' + Math.round(n).toLocaleString('en-US');
+}
+
+function formatInt(n) {
+  return Math.round(n).toLocaleString('en-US');
 }
 
 function overallBadge(overallStatus) {
@@ -105,40 +251,29 @@ function dispositionBadge(disposition) {
 
 function evaluateWithState(caseItem) {
   const customHl7 = state.hl7EditsByCase[caseItem.id];
-  return evaluateCase(caseItem, {
+  const opts = {
     planId: state.selectedPlanId,
     provenanceConfirmed: Boolean(state.provenanceConfirmedByCase[caseItem.id]),
-    clinicianConfirmed: Boolean(state.clinicianConfirmedByCase[caseItem.id]),
-    ...(customHl7 !== undefined ? { hl7Override: customHl7 } : {})
-  });
-}
-
-function classifyOverviewGate(ev) {
-  const pr = ev.roundTrip.payerResponse;
-  if (pr.x12.hcr01Code === 'A1') return 'cleared';
-  const status = ev.validation.overallStatus;
-  if (status === 'hold_interface_error' || pr.x12.hcr01Code === 'A3') return 'wire';
-  if (status === 'hold_provenance_review') return 'provenance';
-  if (
-    status === 'hold_incomplete_packet' ||
-    status === 'hold_illegible_scan' ||
-    status === 'hold_admin_gap'
-  ) {
-    return 'packet';
+    clinicianConfirmed: Boolean(state.clinicianConfirmedByCase[caseItem.id])
+  };
+  if (customHl7 !== undefined) {
+    opts.hl7Override = customHl7;
   }
-  return 'clinical';
+  return evaluateCase(caseItem, opts);
 }
 
-function preferredModeForCase(caseId) {
-  if (caseId === 'simone-beaulieu-provenance-gate') return 'provenance';
-  if (caseId === 'owen-lindqvist-interface-defect') return 'roundtrip';
-  return 'readiness';
+function switchView(viewId) {
+  state.activeView = viewId;
+  render();
+  if (typeof window !== 'undefined' && window.scrollTo) {
+    window.scrollTo(0, 0);
+  }
 }
 
 function openCaseInDesk(caseId, mode) {
   state.activeView = 'desk';
   state.selectedCaseId = caseId;
-  state.activeMode = mode || preferredModeForCase(caseId);
+  state.activeMode = mode || 'readiness';
   state.queueFilter = 'all';
   state.parseError = null;
   state.copiedNotice = '';
@@ -172,183 +307,713 @@ function renderNavigation() {
     }
   });
 
-  const overviewEl = document.getElementById('overview-view');
-  const deskEl = document.getElementById('desk-view');
-  const standardsEl = document.getElementById('standards-view');
+  const viewMap = {
+    pitch: document.getElementById('pitch-view'),
+    case: document.getElementById('case-view'),
+    'data-ask': document.getElementById('data-ask-view'),
+    desk: document.getElementById('desk-view')
+  };
 
-  if (overviewEl) overviewEl.hidden = state.activeView !== 'overview';
-  if (deskEl) deskEl.hidden = state.activeView !== 'desk';
-  if (standardsEl) standardsEl.hidden = state.activeView !== 'standards';
+  Object.entries(viewMap).forEach(([key, el]) => {
+    if (el) el.hidden = state.activeView !== key;
+  });
 }
 
-function renderOverviewView(allEvals) {
-  const container = document.getElementById('overview-view');
+function buildWalkthroughGates(preset) {
+  if (preset.id === 'simone-alvarez') {
+    const signed = state.simoneQuoteSigned;
+    return {
+      bannerTone: signed ? 'tone-ok' : 'tone-warn',
+      bannerTitle: signed
+        ? 'All 4 pre-check gates clear: Signed packet ready for live prior auth decision'
+        : 'Held in 2 seconds at Gate 3: AI chart quote needs pharmacist sign-off before payer submission',
+      bannerPill: signed
+        ? { cls: 'pill-ok', text: '✓ Ready to submit' }
+        : { cls: 'pill-warn', text: '+ Sign-off required' },
+      gates: [
+        {
+          num: 'Gate 1',
+          name: 'Order Wire',
+          spec: 'HL7 v2 -> FHIR R4',
+          cardCls: 'is-pass',
+          pill: { cls: 'pill-ok', text: '✓ Clean wire' },
+          body: 'Dispense order translated cleanly with valid prescriber NPI check digit, RxNorm 1876376, and LOINC lab codes.'
+        },
+        {
+          num: 'Gate 2',
+          name: 'Chart Packet',
+          spec: 'DTR Completeness',
+          cardCls: 'is-pass',
+          pill: { cls: 'pill-ok', text: '✓ Complete' },
+          body: 'Required EASI severity score (22.4), weight vitals, and 8-week topical trial dates are attached.'
+        },
+        {
+          num: 'Gate 3',
+          name: 'Human Sign-Off on AI Extraction',
+          spec: 'FHIR Provenance',
+          cardCls: signed ? 'is-pass' : 'is-hold',
+          pill: signed
+            ? { cls: 'pill-ok', text: '✓ Signed by PharmD' }
+            : { cls: 'pill-warn', text: '+ Unverified AI quote' },
+          body: signed
+            ? 'Licensed pharmacist verified the extracted chart quote against p.2 and signed US Core FHIR Provenance.'
+            : 'AI/OCR pulled the step-therapy quote below. Submission stays locked until a clinician or pharmacist verifies and signs it.',
+          quoteBox: {
+            signed,
+            text: preset.quoteText
+          }
+        },
+        {
+          num: 'Gate 4',
+          name: 'Live Prior Auth Decision',
+          spec: 'CMS-0057-F PAS / X12 278',
+          cardCls: signed ? 'is-pass' : 'is-waiting',
+          pill: signed
+            ? { cls: 'pill-ok', text: '✓ Auto-cleared' }
+            : { cls: 'pill-neutral', text: '· Waiting on Gate 3' },
+          body: signed
+            ? 'Clean Da Vinci PAS packet clears automatically or routes only true clinical judgment to a reviewer.'
+            : 'Paused pre-submission so an unverified AI quote never triggers an avoidable payer pend.'
+        }
+      ]
+    };
+  }
+
+  if (preset.id === 'owen-lindqvist') {
+    const fixed = state.owenWireFixed;
+    return {
+      bannerTone: fixed ? 'tone-ok' : 'tone-err',
+      bannerTitle: fixed
+        ? 'All 4 pre-check gates clear: Order wire normalized and ready for PAS submission'
+        : 'Stopped in <1 second at Gate 1: Broken order wire caught before payer gateway reject',
+      bannerPill: fixed
+        ? { cls: 'pill-ok', text: '✓ Ready to submit' }
+        : { cls: 'pill-err', text: '× Wire stop' },
+      gates: [
+        {
+          num: 'Gate 1',
+          name: 'Order Wire',
+          spec: 'HL7 v2 -> FHIR R4',
+          cardCls: fixed ? 'is-pass' : 'is-stop',
+          pill: fixed
+            ? { cls: 'pill-ok', text: '✓ Wire repaired' }
+            : { cls: 'pill-err', text: '× Missing RxNorm & NPI' },
+          body: fixed
+            ? preset.wireFixNote
+            : 'Legacy clinic export sent free-text "Skyrizi starter pen" without an RxNorm code and failed CMS NPI check-digit validation.',
+          wireAction: { fixed }
+        },
+        {
+          num: 'Gate 2',
+          name: 'Chart Packet',
+          spec: 'DTR Completeness',
+          cardCls: 'is-pass',
+          pill: { cls: 'pill-ok', text: '✓ Complete' },
+          body: 'Plaque psoriasis BSA (18%), negative TB IGRA, HBsAg screen, and 17-week methotrexate dates are present.'
+        },
+        {
+          num: 'Gate 3',
+          name: 'Human Sign-Off on AI Extraction',
+          spec: 'FHIR Provenance',
+          cardCls: 'is-pass',
+          pill: { cls: 'pill-ok', text: '✓ Structured EHR' },
+          body: 'Clinical facts came from structured EHR segments with active steward definitions and zero unverified AI quotes.'
+        },
+        {
+          num: 'Gate 4',
+          name: 'Live Prior Auth Decision',
+          spec: 'CMS-0057-F PAS / X12 278',
+          cardCls: fixed ? 'is-pass' : 'is-waiting',
+          pill: fixed
+            ? { cls: 'pill-ok', text: '✓ Auto-cleared' }
+            : { cls: 'pill-neutral', text: '· Blocked at Gate 1' },
+          body: fixed
+            ? 'Clean Da Vinci PAS packet clears for live payer adjudication without an X12 278 AAA wire reject.'
+            : 'Held locally for instant pharmacy IT fix instead of burning days in a clearinghouse error queue.'
+        }
+      ]
+    };
+  }
+
+  return {
+    bannerTone: 'tone-ok',
+    bannerTitle: 'All 4 pre-check gates clear on first pass: Ready for automated prior auth decision',
+    bannerPill: { cls: 'pill-ok', text: '✓ First-pass clear' },
+    gates: [
+      {
+        num: 'Gate 1',
+        name: 'Order Wire',
+        spec: 'HL7 v2 -> FHIR R4',
+        cardCls: 'is-pass',
+        pill: { cls: 'pill-ok', text: '✓ Clean wire' },
+        body: 'Native EHR bundle carries valid NPI 1407825318, RxNorm 2553902, active subscriber ID, and UCUM units.'
+      },
+      {
+        num: 'Gate 2',
+        name: 'Chart Packet',
+        spec: 'DTR Completeness',
+        cardCls: 'is-pass',
+        pill: { cls: 'pill-ok', text: '✓ Complete' },
+        body: 'BMI 33.4 kg/m2, current HbA1c 5.9%, hypertension diagnosis, and 26-week lifestyle program dates attached.'
+      },
+      {
+        num: 'Gate 3',
+        name: 'Human Sign-Off on AI Extraction',
+        spec: 'FHIR Provenance',
+        cardCls: 'is-pass',
+        pill: { cls: 'pill-ok', text: '✓ Verified EHR' },
+        body: 'All 5 clinical and eligibility resources carry fresh EHR and claim-feed FHIR Provenance with zero AI quote holds.'
+      },
+      {
+        num: 'Gate 4',
+        name: 'Live Prior Auth Decision',
+        spec: 'CMS-0057-F PAS / X12 278',
+        cardCls: 'is-pass',
+        pill: { cls: 'pill-ok', text: '✓ Auto-cleared' },
+        body: 'Packet transmits immediately via Da Vinci PAS for fast electronic certification with zero manual rework.'
+      }
+    ]
+  };
+}
+
+function renderPitchView(allEvals) {
+  const container = document.getElementById('pitch-view');
   if (!container) return;
 
-  const activePlan = getPlanProfile(state.selectedPlanId);
-  const totalCount = allEvals.length;
-  const missEvals = allEvals.filter((ev) => ev.roundTrip.payerResponse.x12.hcr01Code !== 'A1');
-  const missCount = missEvals.length;
+  const missCount = allEvals.filter((ev) => ev.roundTrip.payerResponse.x12.hcr01Code !== 'A1').length;
+  const preset = WALKTHROUGH_PRESETS.find((p) => p.id === state.walkthroughPresetId) || WALKTHROUGH_PRESETS[0];
+  const gateState = buildWalkthroughGates(preset);
 
-  const groupDefs = [
-    { id: 'wire', label: 'Wire defect', code: '278 A3', barClass: 'gate-bar-wire', items: [] },
-    { id: 'packet', label: 'Packet or admin hold', code: '278 A4', barClass: 'gate-bar-packet', items: [] },
-    { id: 'provenance', label: 'Provenance or steward gate', code: '278 A4', barClass: 'gate-bar-provenance', items: [] },
-    { id: 'clinical', label: 'Clinical review or confirm', code: '278 A4', barClass: 'gate-bar-clinical', items: [] },
-    { id: 'cleared', label: 'Cleared for PAS', code: '278 A1', barClass: 'gate-bar-cleared', items: [] }
-  ];
-
-  const byId = Object.fromEntries(groupDefs.map((g) => [g.id, g]));
-  allEvals.forEach((ev) => {
-    const key = classifyOverviewGate(ev);
-    byId[key].items.push(ev);
-  });
-
-  const activeGateCount = groupDefs.filter((g) => g.id !== 'cleared' && g.items.length > 0).length;
-  const clearedCount = byId.cleared.items.length;
-
-  const headlineHtml =
-    missCount > 0
-      ? `${missCount} of ${totalCount} referrals miss first-pass 278 A1 clearance, <em>across ${countWord(activeGateCount)} distinct ${activeGateCount === 1 ? 'gate' : 'gates'}</em>`
-      : `All ${totalCount} referrals clear <em>first-pass 278 A1 authorization</em>`;
-
-  const narrow = typeof window !== 'undefined' && window.innerWidth <= 640;
-  const W = narrow ? 358 : 620;
-  const L = 0;
-  const R = narrow ? 54 : 148;
-  const scaleMax = Math.max(4, ...groupDefs.map((g) => g.items.length));
-  const x = (val) => L + (val / scaleMax) * (W - L - R);
-  const T = 28;
-  const rowH = narrow ? 50 : 54;
-  const barH = narrow ? 16 : 18;
-  const H = T + groupDefs.length * rowH + 6;
-
-  const ticks = [];
-  for (let i = 0; i <= scaleMax; i += 1) {
-    const tx = x(i);
-    ticks.push(`
-      <g>
-        <line x1="${tx}" x2="${tx}" y1="${T - 6}" y2="${H - 4}" class="g-grid" />
-        <text x="${tx}" y="${T - 13}" class="g-tick" text-anchor="${i === 0 ? 'start' : 'middle'}">${i}</text>
-      </g>
-    `);
-  }
-
-  const bars = groupDefs.map((g, idx) => {
-    const y = T + idx * rowH;
-    const count = g.items.length;
-    const width = count > 0 ? Math.max(12, x(count) - L) : 4;
-    const barCls = count > 0 ? g.barClass : 'gate-bar-empty';
-    const countLabel = `${count} ${count === 1 ? 'referral' : 'referrals'}`;
+  const presetButtonsHtml = WALKTHROUGH_PRESETS.map((p) => {
+    const activeCls = p.id === preset.id ? 'is-active' : '';
     return `
-      <g>
-        <text x="${L}" y="${y + 15}" class="g-label">${escapeHtml(g.label)} <tspan class="g-code">· ${escapeHtml(g.code)}</tspan></text>
-        <rect x="${L}" y="${y + 23}" width="${width}" height="${barH}" rx="1" class="${barCls}" />
-        <text x="${L + width + 9}" y="${y + 23 + (narrow ? 12.5 : 14)}" class="g-val">${escapeHtml(countLabel)}</text>
-      </g>
+      <button type="button" class="rx-preset-btn ${activeCls}" data-wt-preset="${escapeHtml(p.id)}">
+        <span class="rx-preset-name">${escapeHtml(p.patient)}</span>
+        <span class="rx-preset-drug">${escapeHtml(p.rx)} · ${escapeHtml(p.tag)}</span>
+      </button>
     `;
-  });
+  }).join('');
 
-  let braceHtml = '';
-  if (!narrow && missCount > 0) {
-    const yTop = T + 23 + barH / 2;
-    const yBot = T + 3 * rowH + 23 + barH / 2;
-    const yMid = (yTop + yBot) / 2;
-    const bx = W - 122;
-    braceHtml = `
-      <g>
-        <path class="g-brace" d="M ${bx} ${yTop} h 10 v ${yBot - yTop} h -10 M ${bx + 10} ${yMid} h 8" />
-        <text x="${bx + 26}" y="${yMid - 4}" class="g-brace-val">${missCount} of ${totalCount}</text>
-        <text x="${bx + 26}" y="${yMid + 14}" class="g-brace-sub">miss 278 A1</text>
-      </g>
+  let bodySchematicHtml = '';
+  if (state.walkthroughLens === 'today') {
+    const todaySteps = [
+      {
+        num: 'Step 1',
+        title: 'Clinic sends Rx',
+        desc: `${preset.patient} order (${preset.rx}) leaves the clinic EHR toward the payer.`,
+        cls: ''
+      },
+      {
+        num: 'Step 2',
+        title: 'Generic payer pend',
+        desc: 'Wire errors, missing labs, and unsigned AI quotes all return the same opaque "Pended" status.',
+        cls: 'is-pend'
+      },
+      {
+        num: 'Step 3',
+        title: '10-day fax loop',
+        desc: 'Staff spend 14 to 20 minutes per pended Rx trading faxes and phone callbacks.',
+        cls: 'is-pend'
+      },
+      {
+        num: 'Step 4',
+        title: 'Stalled patient start',
+        desc: 'Therapy sits on hold for days while abandonment risk climbs.',
+        cls: ''
+      }
+    ];
+
+    const stepNodes = [];
+    todaySteps.forEach((s, idx) => {
+      stepNodes.push(`
+        <div class="today-step-card ${s.cls}">
+          <span class="today-step-num">${escapeHtml(s.num)}</span>
+          <strong class="today-step-title">${escapeHtml(s.title)}</strong>
+          <p class="today-step-desc">${escapeHtml(s.desc)}</p>
+        </div>
+      `);
+      if (idx < todaySteps.length - 1) {
+        stepNodes.push('<span class="today-arrow today-arrow-right" aria-hidden="true">→</span>');
+        stepNodes.push('<span class="today-arrow today-arrow-down" aria-hidden="true">↓</span>');
+      }
+    });
+
+    bodySchematicHtml = `
+      <div class="wt-banner tone-err">
+        <span class="wt-banner-title">Today on ${escapeHtml(preset.patient)}: ${escapeHtml(preset.todaySummary)}</span>
+        <span class="pill pill-err">× Generic Pend</span>
+      </div>
+      <div class="today-flow-strip" aria-label="Today generic payer pend workflow">
+        ${stepNodes.join('')}
+      </div>
+      <div class="today-callout">
+        <p>See how running 4 plain-English backend FHIR checks before payer submission catches the exact blocker in seconds.</p>
+        <button type="button" class="btn-primary" id="switch-to-precheck-btn">See Backend FHIR Pre-Check →</button>
+      </div>
+    `;
+  } else {
+    const gatesHtml = gateState.gates
+      .map((g) => {
+        let extraHtml = '';
+        if (g.quoteBox) {
+          extraHtml = `
+            <div class="quote-verify-box">
+              <div class="quote-snippet ${g.quoteBox.signed ? 'is-signed' : ''}">${escapeHtml(g.quoteBox.text)}</div>
+              <div class="gate-action-row">
+                ${
+                  g.quoteBox.signed
+                    ? `
+                      <span class="pill pill-ok">✓ Provenance signed: R. Patel, PharmD</span>
+                      <button type="button" class="btn-secondary" id="reset-quote-btn">Reset sign-off demo</button>
+                    `
+                    : `
+                      <button type="button" class="btn-amber" id="verify-quote-btn">Verify &amp; Sign Quote</button>
+                      <span class="wt-group-label">1-tap pharmacist attestation unlocks Gate 4</span>
+                    `
+                }
+              </div>
+            </div>
+          `;
+        } else if (g.wireAction) {
+          extraHtml = `
+            <div class="gate-action-row" style="margin-top: 10px;">
+              ${
+                g.wireAction.fixed
+                  ? `
+                    <span class="pill pill-ok">✓ RxNorm &amp; NPI check digit valid</span>
+                    <button type="button" class="btn-secondary" id="reset-wire-btn">Reset wire defect</button>
+                  `
+                  : `
+                    <button type="button" class="btn-primary" id="fix-wire-btn">Normalize RxNorm &amp; NPI Wire</button>
+                  `
+              }
+            </div>
+          `;
+        }
+
+        return `
+          <article class="gate-card ${g.cardCls}">
+            <div class="gate-head">
+              <div class="gate-title-group">
+                <span class="gate-num-name">${escapeHtml(g.num)} · ${escapeHtml(g.name)}</span>
+                <span class="wire-badge">${escapeHtml(g.spec)}</span>
+              </div>
+              <span class="pill ${g.pill.cls}">${escapeHtml(g.pill.text)}</span>
+            </div>
+            <p class="gate-body-text">${escapeHtml(g.body)}</p>
+            ${extraHtml}
+          </article>
+        `;
+      })
+      .join('');
+
+    bodySchematicHtml = `
+      <div class="wt-banner ${gateState.bannerTone}">
+        <span class="wt-banner-title">${escapeHtml(gateState.bannerTitle)}</span>
+        <span class="pill ${gateState.bannerPill.cls}">${escapeHtml(gateState.bannerPill.text)}</span>
+      </div>
+      <div class="gate-stack" aria-label="4 plain-English FHIR pre-check gates">
+        ${gatesHtml}
+      </div>
     `;
   }
-
-  const ariaChartSummary = groupDefs.map((g) => `${g.label} (${g.code}): ${g.items.length}`).join(', ');
-
-  const indexRowsHtml = groupDefs
-    .map((g) => {
-      const linksHtml =
-        g.items.length > 0
-          ? g.items
-              .map(
-                (ev) =>
-                  `<button type="button" class="gate-case-btn" data-open-case="${escapeHtml(ev.caseItem.id)}">${escapeHtml(ev.caseItem.patientDisplay)}</button>`
-              )
-              .join('')
-          : '<span class="gate-empty-note">None under this rulebook</span>';
-      return `
-        <div class="gate-index-row">
-          <span class="gate-index-name"><span class="gate-swatch ${g.id}" aria-hidden="true"></span>${escapeHtml(g.label)}</span>
-          <div class="gate-case-links">${linksHtml}</div>
-        </div>
-      `;
-    })
-    .join('');
 
   container.innerHTML = `
-    <div class="overview-lead">
-      <div class="overview-copy">
-        <span class="overview-kicker">Synthetic intake · ${escapeHtml(activePlan.name)}</span>
-        <h1 class="overview-headline">${headlineHtml}</h1>
-        <p class="overview-standfirst">
-          An X12 278 pend or gateway error mixes wire defects, missing fax pages, unconfirmed OCR quotes, and expired safety labs into one queue. Separating those gates stops administrative or provenance holds from reading as clinical denials.
+    <div class="pitch-grid">
+      <div class="pitch-copy">
+        <span class="blueprint-kicker">Plain-English Executive Pitch</span>
+        <h1 class="pitch-headline">
+          Catch broken prior auth packets <em>before they vanish into a 10-day payer pend.</em>
+        </h1>
+        <p class="pitch-problem">
+          When a clinic sends a specialty or GLP-1 prior authorization, broken pharmacy data wires, missing lab pages, unconfirmed AI chart quotes, and expired safety labs all return the same generic "pended" hold. Patient starts stall for days while clinic staff and pharmacists burn hours on phone callbacks.
         </p>
-        <div class="overview-actions">
-          <button type="button" class="btn-editorial-primary" id="overview-open-desk-btn">Open referral queue</button>
-          <button type="button" class="btn-editorial-link" id="overview-simone-btn">Inspect Simone's provenance gate</button>
+
+        <div class="contrast-summary" aria-label="Today versus Backend FHIR Pre-Check summary">
+          <div class="contrast-row">
+            <span class="contrast-tag is-today">× Today</span>
+            <span class="contrast-text">Opaque payer pend triggers a multi-day fax and callback chase across every kind of error.</span>
+          </div>
+          <div class="contrast-row">
+            <span class="contrast-tag is-precheck">✓ Pre-Check</span>
+            <span class="contrast-text">Four backend FHIR gates separate wire, chart, and AI-quote holds in seconds before submission.</span>
+          </div>
+        </div>
+
+        <div class="pitch-jump-row">
+          <button type="button" class="btn-quiet-link" id="pitch-to-case-btn">2 · Published cost &amp; PA calculator →</button>
+          <button type="button" class="btn-quiet-link" id="overview-open-desk-btn">4 · Open 8-Rx workbench (${missCount} of ${allEvals.length} held) →</button>
         </div>
       </div>
 
-      <figure class="overview-fig">
-        <div class="overview-fig-head">
-          <figcaption class="overview-fig-title">
-            First-pass disposition across ${totalCount} synthetic referrals (${clearedCount} cleared for PAS)
-          </figcaption>
-          <p class="overview-fig-sub">
-            Grouped by the stopping gate under ${escapeHtml(activePlan.name)}. Select any patient below to inspect the referral.
-          </p>
+      <section class="walkthrough-plate" aria-label="Interactive prescription pre-check walkthrough">
+        <div class="wt-top-controls">
+          <div class="wt-control-group">
+            <span class="wt-group-label">Select prescription walkthrough</span>
+            <div class="rx-preset-row" role="group" aria-label="Sample prescriptions">
+              ${presetButtonsHtml}
+            </div>
+          </div>
+
+          <div class="wt-control-group">
+            <span class="wt-group-label">Compare workflow</span>
+            <div class="lens-toggle" role="group" aria-label="Today versus Backend FHIR Pre-Check">
+              <button type="button" class="lens-btn lens-precheck ${state.walkthroughLens === 'precheck' ? 'is-active' : ''}" data-wt-lens="precheck">
+                With FHIR Pre-Check (4 Gates)
+              </button>
+              <button type="button" class="lens-btn lens-today ${state.walkthroughLens === 'today' ? 'is-active' : ''}" data-wt-lens="today">
+                Today (Generic Payer Pend)
+              </button>
+            </div>
+          </div>
         </div>
 
-        <svg viewBox="0 0 ${W} ${H}" class="gate-chart-svg" role="img" aria-label="${escapeHtml(ariaChartSummary)}">
-          ${ticks.join('')}
-          ${bars.join('')}
-          ${braceHtml}
-        </svg>
+        ${bodySchematicHtml}
 
-        <div class="gate-index" aria-label="Jump to referral by gate">
-          ${indexRowsHtml}
+        <div class="wt-footer-row">
+          <span>Synthetic patient demonstration · Zero live PHI</span>
+          <button type="button" class="btn-quiet-link" id="overview-simone-btn">
+            Inspect raw FHIR payload in Workbench →
+          </button>
         </div>
-
-        <div class="overview-fig-note">
-          <p><strong>Active rulebook:</strong> ${escapeHtml(activePlan.summary)}</p>
-          <button type="button" class="btn-editorial-link" id="overview-standards-btn">Compare all three plan rulebooks</button>
-        </div>
-      </figure>
+      </section>
     </div>
   `;
 
+  container.querySelectorAll('[data-wt-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.walkthroughPresetId = btn.getAttribute('data-wt-preset');
+      renderPitchView(allEvals);
+    });
+  });
+
+  container.querySelectorAll('[data-wt-lens]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.walkthroughLens = btn.getAttribute('data-wt-lens');
+      renderPitchView(allEvals);
+    });
+  });
+
+  document.getElementById('switch-to-precheck-btn')?.addEventListener('click', () => {
+    state.walkthroughLens = 'precheck';
+    renderPitchView(allEvals);
+  });
+
+  document.getElementById('verify-quote-btn')?.addEventListener('click', () => {
+    state.simoneQuoteSigned = true;
+    state.provenanceConfirmedByCase['simone-beaulieu-provenance-gate'] = true;
+    renderPitchView(allEvals);
+  });
+
+  document.getElementById('reset-quote-btn')?.addEventListener('click', () => {
+    state.simoneQuoteSigned = false;
+    delete state.provenanceConfirmedByCase['simone-beaulieu-provenance-gate'];
+    renderPitchView(allEvals);
+  });
+
+  document.getElementById('fix-wire-btn')?.addEventListener('click', () => {
+    state.owenWireFixed = true;
+    renderPitchView(allEvals);
+  });
+
+  document.getElementById('reset-wire-btn')?.addEventListener('click', () => {
+    state.owenWireFixed = false;
+    renderPitchView(allEvals);
+  });
+
+  document.getElementById('pitch-to-case-btn')?.addEventListener('click', () => {
+    switchView('case');
+  });
+
   document.getElementById('overview-open-desk-btn')?.addEventListener('click', () => {
-    state.activeView = 'desk';
-    render();
-    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+    switchView('desk');
   });
 
   document.getElementById('overview-simone-btn')?.addEventListener('click', () => {
-    openCaseInDesk('simone-beaulieu-provenance-gate', 'provenance');
+    openCaseInDesk(preset.workbenchCaseId, preset.workbenchMode);
   });
+}
 
-  document.getElementById('overview-standards-btn')?.addEventListener('click', () => {
-    state.activeView = 'standards';
-    render();
-    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
-  });
+function buildCalculatorResultsHtml(calc) {
+  const electronicPctWidth = Math.max(8, Math.round((PUBLISHED_BENCHMARKS.electronicPaCost / PUBLISHED_BENCHMARKS.manualPaCost) * 100));
 
-  container.querySelectorAll('[data-open-case]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const caseId = btn.getAttribute('data-open-case');
-      openCaseInDesk(caseId, preferredModeForCase(caseId));
+  return `
+    <div class="calc-kpi-grid">
+      <div class="calc-kpi-card is-amber">
+        <div class="calc-kpi-label">Annual staff rework time (at 16 min / pended PA)</div>
+        <div class="calc-kpi-value">${formatInt(calc.annualReworkHours)} hours / yr</div>
+        <div class="calc-kpi-unit">${formatInt(calc.annualPended)} pended PAs / yr (${calc.fteEquivalent} FTE equivalent at 2,080 hrs)</div>
+      </div>
+
+      <div class="calc-kpi-card">
+        <div class="calc-kpi-label">Annual manual vs electronic transaction gap</div>
+        <div class="calc-kpi-value">${formatUsd(calc.annualCostGap)} / yr</div>
+        <div class="calc-kpi-unit">$10.85 per shifted PA ($14.49 manual vs $3.64 electronic API)</div>
+      </div>
+    </div>
+
+    <div class="cost-bars-box" role="region" aria-label="Published CAQH transaction cost comparison">
+      <div class="cost-bar-row">
+        <div class="cost-bar-meta">
+          <span class="cost-bar-name">Manual prior auth cost ($14.49 / PA)</span>
+          <span class="cost-bar-num">${formatUsd(calc.annualManualCost)} / yr</span>
+        </div>
+        <div class="cost-bar-track" aria-hidden="true">
+          <div class="cost-bar-fill is-manual" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <div class="cost-bar-row">
+        <div class="cost-bar-meta">
+          <span class="cost-bar-name">Electronic portal or FHIR API ($3.64 / PA)</span>
+          <span class="cost-bar-num">${formatUsd(calc.annualElectronicCost)} / yr</span>
+        </div>
+        <div class="cost-bar-track" aria-hidden="true">
+          <div class="cost-bar-fill is-electronic" style="width: ${electronicPctWidth}%"></div>
+        </div>
+      </div>
+    </div>
+
+    <p class="calc-footnote">
+      Published benchmark math: ${formatInt(calc.monthlyVolume)} monthly PAs × ${calc.pendPct}% pended = ${formatInt(calc.monthlyPended)} pended PAs per month (${formatInt(calc.annualPended)} per year). Multiplies pended volume by CAQH Index benchmarks ($14.49 combined provider + health plan manual cost vs $3.64 electronic cost, and 16 minutes midpoint of 14 to 20 minutes staff rework). Zero internal health-system numbers are used.
+    </p>
+  `;
+}
+
+function renderCaseView() {
+  const container = document.getElementById('case-view');
+  if (!container) return;
+
+  const calc = computePaReworkModel(state.calcMonthlyVolume, state.calcPendPct);
+  const volPresets = [1000, 2500, 10000, 25000];
+
+  container.innerHTML = `
+    <div class="section-header-block">
+      <span class="blueprint-kicker">Section 2 · Published Industry Evidence Only</span>
+      <h1 class="section-display-title">Why manual prior auth pends are a measurable operational tax</h1>
+      <p class="section-standfirst">
+        Every figure below comes directly from named public benchmarks with zero invented health-system claims. Use the volume calculator below to size rework hours and transaction cost at your monthly PA volume.
+      </p>
+    </div>
+
+    <div class="benchmark-grid">
+      <article class="benchmark-card is-teal">
+        <div class="benchmark-card-top">
+          <span class="benchmark-source">CAQH Index (2024 / 2025)</span>
+          <span class="wire-badge">Cost &amp; minutes</span>
+        </div>
+        <div class="benchmark-stat-list">
+          <div class="benchmark-stat-row">
+            <div class="benchmark-figure">$14.49 vs $3.64</div>
+            <p class="benchmark-desc">Combined manual PA cost ($10.92 provider + $3.57 health plan) vs $3.64 via electronic portal or API.</p>
+          </div>
+          <div class="benchmark-stat-row">
+            <div class="benchmark-figure">14 to 20 minutes</div>
+            <p class="benchmark-desc">Manual clinic and pharmacy staff rework time spent per pended prior authorization request.</p>
+          </div>
+        </div>
+        <a class="benchmark-link" href="https://www.caqh.org/insights/caqh-index" target="_blank" rel="noopener">Read CAQH Index Report →</a>
+      </article>
+
+      <article class="benchmark-card">
+        <div class="benchmark-card-top">
+          <span class="benchmark-source">AMA Prior Auth Survey (2024 / 2025)</span>
+          <span class="wire-badge">Care delay &amp; drop-off</span>
+        </div>
+        <div class="benchmark-stat-list">
+          <div class="benchmark-stat-row">
+            <div class="benchmark-figure">93% delay · 82% abandonment</div>
+            <p class="benchmark-desc">93% of physicians report prior auth delays care, and 82% report it leads to treatment abandonment.</p>
+          </div>
+          <div class="benchmark-stat-row">
+            <div class="benchmark-figure">13 hours / week</div>
+            <p class="benchmark-desc">Weekly physician and staff time (~39 PAs per physician per week) spent completing prior authorizations.</p>
+          </div>
+        </div>
+        <a class="benchmark-link" href="https://www.ama-assn.org/practice-management/prior-authorization/prior-authorization-research-and-reports" target="_blank" rel="noopener">Read AMA PA Survey →</a>
+      </article>
+
+      <article class="benchmark-card">
+        <div class="benchmark-card-top">
+          <span class="benchmark-source">CMS Final Rule (CMS-0057-F)</span>
+          <span class="wire-badge">Jan 2027 mandate</span>
+        </div>
+        <div class="benchmark-stat-list">
+          <div class="benchmark-stat-row">
+            <div class="benchmark-figure">72-hr &amp; 7-day SLAs</div>
+            <p class="benchmark-desc">Mandates 72-hour expedited and 7-calendar-day standard decisions plus HL7 FHIR CRD, DTR, and PAS APIs by January 2027.</p>
+          </div>
+          <div class="benchmark-stat-row">
+            <div class="benchmark-figure">~$15B projected</div>
+            <p class="benchmark-desc">CMS 10-year projection of provider administrative relief from electronic FHIR prior authorization adoption.</p>
+          </div>
+        </div>
+        <a class="benchmark-link" href="https://www.cms.gov/newsroom/fact-sheets/cms-interoperability-and-prior-authorization-final-rule-cms-0057-f" target="_blank" rel="noopener">Read CMS-0057-F Fact Sheet →</a>
+      </article>
+    </div>
+
+    <section class="calc-plate" aria-label="Estimate rework hours and admin cost at your PA volume">
+      <div class="calc-head">
+        <div>
+          <h2 class="calc-title">Estimate rework hours &amp; admin cost at your PA volume</h2>
+          <p class="calc-subtitle">Interactive benchmark estimator using published CAQH ($14.49 manual vs $3.64 electronic, 16 min avg manual rework) rates.</p>
+        </div>
+        <button type="button" class="btn-quiet-link" id="case-to-dataask-btn">Next: 3 · Week-1 Data Ask →</button>
+      </div>
+
+      <div class="calc-grid">
+        <div class="calc-controls">
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label class="slider-label" for="pa-vol-slider">Monthly prior auth volume</label>
+              <span class="slider-readout" id="pa-vol-readout">${formatInt(calc.monthlyVolume)} PAs / mo</span>
+            </div>
+            <input
+              type="range"
+              id="pa-vol-slider"
+              class="calc-range"
+              min="500"
+              max="25000"
+              step="250"
+              value="${calc.monthlyVolume}"
+            >
+            <div class="vol-preset-row" role="group" aria-label="Monthly PA volume presets">
+              ${volPresets
+                .map(
+                  (v) => `
+                  <button type="button" class="vol-chip ${v === calc.monthlyVolume ? 'is-active' : ''}" data-vol-preset="${v}">
+                    ${formatInt(v)} / mo
+                  </button>
+                `
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-label-row">
+              <label class="slider-label" for="pa-pend-slider">Initial manual pend / rework share</label>
+              <span class="slider-readout" id="pa-pend-readout">${calc.pendPct}% pended</span>
+            </div>
+            <input
+              type="range"
+              id="pa-pend-slider"
+              class="calc-range"
+              min="15"
+              max="70"
+              step="5"
+              value="${calc.pendPct}"
+            >
+          </div>
+        </div>
+
+        <div class="calc-results" id="calc-results-panel" aria-live="polite">
+          ${buildCalculatorResultsHtml(calc)}
+        </div>
+      </div>
+    </section>
+  `;
+
+  const volSlider = document.getElementById('pa-vol-slider');
+  const pendSlider = document.getElementById('pa-pend-slider');
+  const volReadout = document.getElementById('pa-vol-readout');
+  const pendReadout = document.getElementById('pa-pend-readout');
+  const resultsPanel = document.getElementById('calc-results-panel');
+
+  const refreshCalculatorDom = () => {
+    const updated = computePaReworkModel(state.calcMonthlyVolume, state.calcPendPct);
+    if (volReadout) volReadout.textContent = `${formatInt(updated.monthlyVolume)} PAs / mo`;
+    if (pendReadout) pendReadout.textContent = `${updated.pendPct}% pended`;
+    if (resultsPanel) resultsPanel.innerHTML = buildCalculatorResultsHtml(updated);
+    container.querySelectorAll('[data-vol-preset]').forEach((chip) => {
+      const v = Number(chip.getAttribute('data-vol-preset'));
+      chip.classList.toggle('is-active', v === updated.monthlyVolume);
     });
+  };
+
+  volSlider?.addEventListener('input', (e) => {
+    state.calcMonthlyVolume = Number(e.target.value);
+    refreshCalculatorDom();
+  });
+
+  pendSlider?.addEventListener('input', (e) => {
+    state.calcPendPct = Number(e.target.value);
+    refreshCalculatorDom();
+  });
+
+  container.querySelectorAll('[data-vol-preset]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const val = Number(chip.getAttribute('data-vol-preset'));
+      state.calcMonthlyVolume = val;
+      if (volSlider) volSlider.value = String(val);
+      refreshCalculatorDom();
+    });
+  });
+
+  document.getElementById('case-to-dataask-btn')?.addEventListener('click', () => {
+    switchView('data-ask');
+  });
+}
+
+function renderDataAskView() {
+  const container = document.getElementById('data-ask-view');
+  if (!container) return;
+
+  const cardsHtml = WEEK1_DATA_BUCKETS.map((b) => {
+    const rowsHtml = b.items
+      .map(
+        (item) => `
+          <li class="bucket-item">
+            <strong>${escapeHtml(item.lead)}</strong>
+            <span>${escapeHtml(item.detail)}</span>
+          </li>
+        `
+      )
+      .join('');
+
+    return `
+      <article class="bucket-card ${b.cardClass}">
+        <div class="bucket-head">
+          <div class="bucket-top-row">
+            <span class="bucket-step-tag">${escapeHtml(b.step)}</span>
+            <span class="pill ${b.pillClass}">${escapeHtml(b.sourceTag)}</span>
+          </div>
+          <h2 class="bucket-title">${escapeHtml(b.title)}</h2>
+          <p class="bucket-subtitle">${escapeHtml(b.subtitle)}</p>
+        </div>
+        <ul class="bucket-items">
+          ${rowsHtml}
+        </ul>
+      </article>
+    `;
+  }).join('');
+
+  container.innerHTML = `
+    <div class="section-header-block">
+      <span class="blueprint-kicker">Section 3 · Week-1 Partner Discovery Plan</span>
+      <h1 class="section-display-title">What exact internal data we ask a company to pull in Week 1</h1>
+      <p class="section-standfirst">
+        Instead of a six-month IT scoping exercise, Week 1 splits discovery into three concrete buckets: logs already in SQL, partner API specs on file, and pilot metrics we instrument together.
+      </p>
+    </div>
+
+    <div class="bucket-grid" aria-label="Three-bucket Week-1 data pull breakdown">
+      ${cardsHtml}
+    </div>
+
+    <div class="hard-stop-banner">
+      <div class="hard-stop-copy">
+        <div class="hard-stop-title">Pilot safety boundary: 0-unverified-AI-quote hard stop rule</div>
+        <p class="hard-stop-desc">
+          Zero unverified AI or OCR chart quotes may transmit to a payer endpoint. Every model-extracted clinical quote stays locked behind US Core FHIR Provenance until a licensed pharmacist or clinician verifies and signs it.
+        </p>
+      </div>
+      <button type="button" class="btn-primary" id="dataask-to-desk-btn">Inspect 4 · Full 8-Rx Workbench →</button>
+    </div>
+  `;
+
+  document.getElementById('dataask-to-desk-btn')?.addEventListener('click', () => {
+    switchView('desk');
   });
 }
 
@@ -425,7 +1090,7 @@ function renderStandardsView() {
         <article class="rulebook-card ${isActive ? 'is-active' : ''}">
           <div class="rulebook-card-head">
             <div>
-              <h2 class="rulebook-card-title">${escapeHtml(p.name)}</h2>
+              <h3 class="rulebook-card-title">${escapeHtml(p.name)}</h3>
               <p class="plan-col-sub">${escapeHtml(p.payerOrgName)}</p>
             </div>
             <button type="button" class="plan-pick-btn ${isActive ? 'is-active' : ''}" data-pick-plan="${escapeHtml(p.id)}">
@@ -451,8 +1116,8 @@ function renderStandardsView() {
 
   container.innerHTML = `
     <div class="standards-head">
-      <span class="overview-kicker">Plan rulebooks &amp; public standards</span>
-      <h1 class="standards-title">Fictional payer rulebooks and public clinical citations</h1>
+      <span class="blueprint-kicker">Plan rulebooks &amp; public standards</span>
+      <h2 class="standards-title">Fictional payer rulebooks and public clinical citations</h2>
       <p class="standards-standfirst">
         Every referral in the workbench is evaluated deterministically against the active fictional rulebook while keeping wire invariants, administrative packet readiness, and provenance steward checks separate from clinical criteria.
       </p>
@@ -510,6 +1175,7 @@ function renderStandardsView() {
 
 function renderPipeline(activeEval) {
   const strip = document.getElementById('pipeline-strip');
+  if (!strip) return;
   const steps = activeEval.validation.taskLifecycle.steps;
   const html = [];
 
@@ -542,6 +1208,7 @@ function renderQueue(allEvals) {
   const summaryEl = document.getElementById('queue-summary');
   const filtersEl = document.getElementById('queue-filters');
   const listEl = document.getElementById('queue-list');
+  if (!summaryEl || !filtersEl || !listEl) return;
 
   const counts = { all: allEvals.length, hold: 0, confirm: 0, ready: 0 };
   allEvals.forEach((ev) => {
@@ -594,6 +1261,7 @@ function renderQueue(allEvals) {
 
 function renderNextMove(activeEval) {
   const card = document.getElementById('next-move-card');
+  if (!card) return;
   const v = activeEval.validation;
   const badge = overallBadge(v.overallStatus);
   const c = activeEval.caseItem;
@@ -640,6 +1308,7 @@ function renderNextMove(activeEval) {
   document.getElementById('primary-action-btn')?.addEventListener('click', async () => {
     if (v.overallStatus === 'hold_provenance_review') {
       state.provenanceConfirmedByCase[c.id] = true;
+      if (c.id === 'simone-beaulieu-provenance-gate') state.simoneQuoteSigned = true;
       state.activeMode = 'provenance';
       state.copiedNotice = '✓ Human provenance attestation recorded';
       render();
@@ -846,9 +1515,10 @@ function renderRoundTripSpotlight(activeEval) {
   if (stage === 'crd') {
     const card = rt.crd.card;
     const covInfo = card.coverageInformation;
-    const crdPill = rt.crd.stageState === 'done'
-      ? '<span class="pill pill-ok">✓ CRD hook evaluated</span>'
-      : '<span class="pill pill-err">× Blocked on wire</span>';
+    const crdPill =
+      rt.crd.stageState === 'done'
+        ? '<span class="pill pill-ok">✓ CRD hook evaluated</span>'
+        : '<span class="pill pill-err">× Blocked on wire</span>';
 
     return `
       <div class="stage-spotlight">
@@ -1183,6 +1853,7 @@ function bindDeskEvents(activeEval) {
 
   document.getElementById('reset-prov-btn')?.addEventListener('click', () => {
     delete state.provenanceConfirmedByCase[caseId];
+    if (caseId === 'simone-beaulieu-provenance-gate') state.simoneQuoteSigned = false;
     state.copiedNotice = '';
     render();
   });
@@ -1195,6 +1866,7 @@ function bindDeskEvents(activeEval) {
 
   document.getElementById('rt-attest-prov-btn')?.addEventListener('click', () => {
     state.provenanceConfirmedByCase[caseId] = true;
+    if (caseId === 'simone-beaulieu-provenance-gate') state.simoneQuoteSigned = true;
     state.copiedNotice = '✓ Provenance attested and 278 re-adjudicated';
     render();
   });
@@ -1239,7 +1911,9 @@ function render() {
   const selectedCase = getCaseById(state.selectedCaseId);
   const activeEval = allEvals.find((ev) => ev.caseItem.id === selectedCase.id) || allEvals[0];
 
-  renderOverviewView(allEvals);
+  renderPitchView(allEvals);
+  renderCaseView();
+  renderDataAskView();
   renderStandardsView();
 
   renderPipeline(activeEval);
@@ -1247,14 +1921,16 @@ function render() {
   renderNextMove(activeEval);
 
   const bodyEl = document.getElementById('desk-body');
-  if (state.activeMode === 'provenance') {
-    bodyEl.innerHTML = renderProvenanceView(activeEval);
-  } else if (state.activeMode === 'roundtrip') {
-    bodyEl.innerHTML = renderRoundTripView(activeEval);
-  } else if (state.activeMode === 'translator') {
-    bodyEl.innerHTML = renderTranslatorView(activeEval);
-  } else {
-    bodyEl.innerHTML = renderReadinessView(activeEval);
+  if (bodyEl) {
+    if (state.activeMode === 'provenance') {
+      bodyEl.innerHTML = renderProvenanceView(activeEval);
+    } else if (state.activeMode === 'roundtrip') {
+      bodyEl.innerHTML = renderRoundTripView(activeEval);
+    } else if (state.activeMode === 'translator') {
+      bodyEl.innerHTML = renderTranslatorView(activeEval);
+    } else {
+      bodyEl.innerHTML = renderReadinessView(activeEval);
+    }
   }
 
   bindDeskEvents(activeEval);
@@ -1276,37 +1952,23 @@ function render() {
   });
 }
 
-document.querySelectorAll('.nav-tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    state.activeView = tab.getAttribute('data-view') || 'overview';
+if (typeof document !== 'undefined') {
+  document.querySelectorAll('.nav-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      switchView(tab.getAttribute('data-view') || 'pitch');
+    });
+  });
+
+  document.getElementById('brand-home-link')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    switchView('pitch');
+  });
+
+  document.getElementById('plan-select')?.addEventListener('change', (e) => {
+    state.selectedPlanId = e.target.value;
+    state.copiedNotice = '';
     render();
-    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
   });
-});
 
-document.getElementById('brand-home-link')?.addEventListener('click', (e) => {
-  e.preventDefault();
-  state.activeView = 'overview';
   render();
-  if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
-});
-
-document.getElementById('plan-select')?.addEventListener('change', (e) => {
-  state.selectedPlanId = e.target.value;
-  state.copiedNotice = '';
-  render();
-});
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('resize', () => {
-    const nowNarrow = window.innerWidth <= 640;
-    if (nowNarrow !== lastViewportNarrow) {
-      lastViewportNarrow = nowNarrow;
-      if (state.activeView === 'overview') {
-        render();
-      }
-    }
-  });
 }
-
-render();

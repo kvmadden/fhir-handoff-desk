@@ -1,10 +1,15 @@
 # Standards and Clinical Sources
 
-Every wire rule, provenance gate, identifier check, and clinical protocol in FHIR Handoff Desk cites a public interoperability specification, federal regulation, FDA label, or specialty society guideline.
+Every wire rule, provenance gate, operational benchmark, identifier check, and clinical protocol in FHIR Handoff Desk cites a public industry report, interoperability specification, federal regulation, FDA label, or specialty society guideline.
+
+## Published Prior Authorization Administrative Benchmarks
+
+- **CAQH Index (2024 / 2025):** Reports manual prior authorization transaction cost of \$14.49 combined (\$10.92 provider + \$3.57 health plan) versus \$3.64 via electronic web portal or API, with 14 to 20 minutes of manual clinic and pharmacy staff rework per pended request. [CAQH Index](https://www.caqh.org/insights/caqh-index)
+- **AMA Prior Authorization Survey (2024 / 2025):** Reports that 93% of surveyed physicians observe care delays tied to prior authorization, 82% report prior authorization can lead to treatment abandonment, and practices average 13 hours per physician per week (~39 PAs per week) completing requests. [AMA Prior Authorization Research](https://www.ama-assn.org/practice-management/prior-authorization/prior-authorization-research-and-reports)
 
 ## Interoperability and Regulatory Specifications
 
-- **CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F):** Mandates HL7 FHIR Prior Authorization APIs and shortened prior authorization turnaround windows (72 hours for expedited requests and 7 calendar days for standard requests starting in 2026, with Prior Authorization API implementation and reporting rolling out across 2027 and 2028) for impacted payers. [CMS Fact Sheet](https://www.cms.gov/newsroom/fact-sheets/cms-interoperability-and-prior-authorization-final-rule-cms-0057-f)
+- **CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F):** Mandates HL7 FHIR Prior Authorization APIs (`CRD`, `DTR`, and `PAS` by January 2027) and shortened prior authorization turnaround windows (72 hours for expedited requests and 7 calendar days for standard requests), with CMS projecting roughly \$15B in 10-year provider administrative relief. [CMS Fact Sheet](https://www.cms.gov/newsroom/fact-sheets/cms-interoperability-and-prior-authorization-final-rule-cms-0057-f)
 - **HL7 FHIR Release 4 (v4.0.1):** Base resource definitions for `Bundle`, `Patient`, `Practitioner`, `Organization`, `Coverage`, `Condition`, `ServiceRequest`, `MedicationRequest`, `Observation`, `QuestionnaireResponse`, `Task`, `Provenance`, `Claim`, `ClaimResponse`, and `CommunicationRequest`. [hl7.org/fhir/R4](https://hl7.org/fhir/R4/)
 - **HL7 US Core Provenance Profile:** Defines `Provenance` resource expectations (`target`, `recorded`, `agent` author and custodian participation) for clinical data lineage. [hl7.org/fhir/us/core/StructureDefinition-us-core-provenance](https://hl7.org/fhir/us/core/StructureDefinition-us-core-provenance.html)
 - **HL7 Da Vinci Prior Authorization Support (PAS) Implementation Guide:** Defines the `PAS Request Bundle` (`profile-pas-request-bundle`) with `Claim` (`use = "preauthorization"`), the `PAS Response Bundle` (`profile-pas-response-bundle`) with `ClaimResponse`, `CommunicationRequest` pended documentation requests, and X12 `005010X217 (278)` `HCR01`, `PWK01`, and `AAA` mappings. [hl7.org/fhir/us/davinci-pas](https://hl7.org/fhir/us/davinci-pas/)
