@@ -1,11 +1,13 @@
 import {
   SYNTHETIC_CASES,
   listPlanProfiles,
+  getPlanProfile,
   getCaseById,
   evaluateCase
 } from '../engine/index.js';
 
 const state = {
+  activeView: 'overview',
   selectedCaseId: SYNTHETIC_CASES[0].id,
   selectedPlanId: 'meridian-strict',
   activeMode: 'readiness',
@@ -18,12 +20,19 @@ const state = {
   copiedNotice: ''
 };
 
+let lastViewportNarrow = typeof window !== 'undefined' ? window.innerWidth <= 640 : false;
+
 function escapeHtml(text) {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function countWord(n) {
+  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+  return words[n] || String(n);
 }
 
 function overallBadge(overallStatus) {
@@ -100,12 +109,48 @@ function evaluateWithState(caseItem) {
     planId: state.selectedPlanId,
     provenanceConfirmed: Boolean(state.provenanceConfirmedByCase[caseItem.id]),
     clinicianConfirmed: Boolean(state.clinicianConfirmedByCase[caseItem.id]),
-    ...(customHl7 ? { hl7Override: customHl7 } : {})
+    ...(customHl7 !== undefined ? { hl7Override: customHl7 } : {})
   });
+}
+
+function classifyOverviewGate(ev) {
+  const pr = ev.roundTrip.payerResponse;
+  if (pr.x12.hcr01Code === 'A1') return 'cleared';
+  const status = ev.validation.overallStatus;
+  if (status === 'hold_interface_error' || pr.x12.hcr01Code === 'A3') return 'wire';
+  if (status === 'hold_provenance_review') return 'provenance';
+  if (
+    status === 'hold_incomplete_packet' ||
+    status === 'hold_illegible_scan' ||
+    status === 'hold_admin_gap'
+  ) {
+    return 'packet';
+  }
+  return 'clinical';
+}
+
+function preferredModeForCase(caseId) {
+  if (caseId === 'simone-beaulieu-provenance-gate') return 'provenance';
+  if (caseId === 'owen-lindqvist-interface-defect') return 'roundtrip';
+  return 'readiness';
+}
+
+function openCaseInDesk(caseId, mode) {
+  state.activeView = 'desk';
+  state.selectedCaseId = caseId;
+  state.activeMode = mode || preferredModeForCase(caseId);
+  state.queueFilter = 'all';
+  state.parseError = null;
+  state.copiedNotice = '';
+  render();
+  if (typeof window !== 'undefined' && window.scrollTo) {
+    window.scrollTo(0, 0);
+  }
 }
 
 function renderPlanSelector() {
   const select = document.getElementById('plan-select');
+  if (!select) return;
   const plans = listPlanProfiles();
   select.innerHTML = plans
     .map(
@@ -113,6 +158,354 @@ function renderPlanSelector() {
         `<option value="${escapeHtml(p.id)}" ${p.id === state.selectedPlanId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
     )
     .join('');
+}
+
+function renderNavigation() {
+  document.querySelectorAll('.nav-tab').forEach((tab) => {
+    const view = tab.getAttribute('data-view');
+    const isActive = view === state.activeView;
+    tab.classList.toggle('is-active', isActive);
+    if (isActive) {
+      tab.setAttribute('aria-current', 'page');
+    } else {
+      tab.removeAttribute('aria-current');
+    }
+  });
+
+  const overviewEl = document.getElementById('overview-view');
+  const deskEl = document.getElementById('desk-view');
+  const standardsEl = document.getElementById('standards-view');
+
+  if (overviewEl) overviewEl.hidden = state.activeView !== 'overview';
+  if (deskEl) deskEl.hidden = state.activeView !== 'desk';
+  if (standardsEl) standardsEl.hidden = state.activeView !== 'standards';
+}
+
+function renderOverviewView(allEvals) {
+  const container = document.getElementById('overview-view');
+  if (!container) return;
+
+  const activePlan = getPlanProfile(state.selectedPlanId);
+  const totalCount = allEvals.length;
+  const missEvals = allEvals.filter((ev) => ev.roundTrip.payerResponse.x12.hcr01Code !== 'A1');
+  const missCount = missEvals.length;
+
+  const groupDefs = [
+    { id: 'wire', label: 'Wire defect', code: '278 A3', barClass: 'gate-bar-wire', items: [] },
+    { id: 'packet', label: 'Packet or admin hold', code: '278 A4', barClass: 'gate-bar-packet', items: [] },
+    { id: 'provenance', label: 'Provenance or steward gate', code: '278 A4', barClass: 'gate-bar-provenance', items: [] },
+    { id: 'clinical', label: 'Clinical review or confirm', code: '278 A4', barClass: 'gate-bar-clinical', items: [] },
+    { id: 'cleared', label: 'Cleared for PAS', code: '278 A1', barClass: 'gate-bar-cleared', items: [] }
+  ];
+
+  const byId = Object.fromEntries(groupDefs.map((g) => [g.id, g]));
+  allEvals.forEach((ev) => {
+    const key = classifyOverviewGate(ev);
+    byId[key].items.push(ev);
+  });
+
+  const activeGateCount = groupDefs.filter((g) => g.id !== 'cleared' && g.items.length > 0).length;
+  const clearedCount = byId.cleared.items.length;
+
+  const headlineHtml =
+    missCount > 0
+      ? `${missCount} of ${totalCount} referrals miss first-pass 278 A1 clearance, <em>across ${countWord(activeGateCount)} distinct ${activeGateCount === 1 ? 'gate' : 'gates'}</em>`
+      : `All ${totalCount} referrals clear <em>first-pass 278 A1 authorization</em>`;
+
+  const narrow = typeof window !== 'undefined' && window.innerWidth <= 640;
+  const W = narrow ? 358 : 620;
+  const L = 0;
+  const R = narrow ? 54 : 148;
+  const scaleMax = Math.max(4, ...groupDefs.map((g) => g.items.length));
+  const x = (val) => L + (val / scaleMax) * (W - L - R);
+  const T = 28;
+  const rowH = narrow ? 50 : 54;
+  const barH = narrow ? 16 : 18;
+  const H = T + groupDefs.length * rowH + 6;
+
+  const ticks = [];
+  for (let i = 0; i <= scaleMax; i += 1) {
+    const tx = x(i);
+    ticks.push(`
+      <g>
+        <line x1="${tx}" x2="${tx}" y1="${T - 6}" y2="${H - 4}" class="g-grid" />
+        <text x="${tx}" y="${T - 13}" class="g-tick" text-anchor="${i === 0 ? 'start' : 'middle'}">${i}</text>
+      </g>
+    `);
+  }
+
+  const bars = groupDefs.map((g, idx) => {
+    const y = T + idx * rowH;
+    const count = g.items.length;
+    const width = count > 0 ? Math.max(12, x(count) - L) : 4;
+    const barCls = count > 0 ? g.barClass : 'gate-bar-empty';
+    const countLabel = `${count} ${count === 1 ? 'referral' : 'referrals'}`;
+    return `
+      <g>
+        <text x="${L}" y="${y + 15}" class="g-label">${escapeHtml(g.label)} <tspan class="g-code">· ${escapeHtml(g.code)}</tspan></text>
+        <rect x="${L}" y="${y + 23}" width="${width}" height="${barH}" rx="1" class="${barCls}" />
+        <text x="${L + width + 9}" y="${y + 23 + (narrow ? 12.5 : 14)}" class="g-val">${escapeHtml(countLabel)}</text>
+      </g>
+    `;
+  });
+
+  let braceHtml = '';
+  if (!narrow && missCount > 0) {
+    const yTop = T + 23 + barH / 2;
+    const yBot = T + 3 * rowH + 23 + barH / 2;
+    const yMid = (yTop + yBot) / 2;
+    const bx = W - 122;
+    braceHtml = `
+      <g>
+        <path class="g-brace" d="M ${bx} ${yTop} h 10 v ${yBot - yTop} h -10 M ${bx + 10} ${yMid} h 8" />
+        <text x="${bx + 26}" y="${yMid - 4}" class="g-brace-val">${missCount} of ${totalCount}</text>
+        <text x="${bx + 26}" y="${yMid + 14}" class="g-brace-sub">miss 278 A1</text>
+      </g>
+    `;
+  }
+
+  const ariaChartSummary = groupDefs.map((g) => `${g.label} (${g.code}): ${g.items.length}`).join(', ');
+
+  const indexRowsHtml = groupDefs
+    .map((g) => {
+      const linksHtml =
+        g.items.length > 0
+          ? g.items
+              .map(
+                (ev) =>
+                  `<button type="button" class="gate-case-btn" data-open-case="${escapeHtml(ev.caseItem.id)}">${escapeHtml(ev.caseItem.patientDisplay)}</button>`
+              )
+              .join('')
+          : '<span class="gate-empty-note">None under this rulebook</span>';
+      return `
+        <div class="gate-index-row">
+          <span class="gate-index-name"><span class="gate-swatch ${g.id}" aria-hidden="true"></span>${escapeHtml(g.label)}</span>
+          <div class="gate-case-links">${linksHtml}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = `
+    <div class="overview-lead">
+      <div class="overview-copy">
+        <span class="overview-kicker">Synthetic intake · ${escapeHtml(activePlan.name)}</span>
+        <h1 class="overview-headline">${headlineHtml}</h1>
+        <p class="overview-standfirst">
+          An X12 278 pend or gateway error mixes wire defects, missing fax pages, unconfirmed OCR quotes, and expired safety labs into one queue. Separating those gates stops administrative or provenance holds from reading as clinical denials.
+        </p>
+        <div class="overview-actions">
+          <button type="button" class="btn-editorial-primary" id="overview-open-desk-btn">Open referral queue</button>
+          <button type="button" class="btn-editorial-link" id="overview-simone-btn">Inspect Simone's provenance gate</button>
+        </div>
+      </div>
+
+      <figure class="overview-fig">
+        <div class="overview-fig-head">
+          <figcaption class="overview-fig-title">
+            First-pass disposition across ${totalCount} synthetic referrals (${clearedCount} cleared for PAS)
+          </figcaption>
+          <p class="overview-fig-sub">
+            Grouped by the stopping gate under ${escapeHtml(activePlan.name)}. Select any patient below to inspect the referral.
+          </p>
+        </div>
+
+        <svg viewBox="0 0 ${W} ${H}" class="gate-chart-svg" role="img" aria-label="${escapeHtml(ariaChartSummary)}">
+          ${ticks.join('')}
+          ${bars.join('')}
+          ${braceHtml}
+        </svg>
+
+        <div class="gate-index" aria-label="Jump to referral by gate">
+          ${indexRowsHtml}
+        </div>
+
+        <div class="overview-fig-note">
+          <p><strong>Active rulebook:</strong> ${escapeHtml(activePlan.summary)}</p>
+          <button type="button" class="btn-editorial-link" id="overview-standards-btn">Compare all three plan rulebooks</button>
+        </div>
+      </figure>
+    </div>
+  `;
+
+  document.getElementById('overview-open-desk-btn')?.addEventListener('click', () => {
+    state.activeView = 'desk';
+    render();
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+  });
+
+  document.getElementById('overview-simone-btn')?.addEventListener('click', () => {
+    openCaseInDesk('simone-beaulieu-provenance-gate', 'provenance');
+  });
+
+  document.getElementById('overview-standards-btn')?.addEventListener('click', () => {
+    state.activeView = 'standards';
+    render();
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+  });
+
+  container.querySelectorAll('[data-open-case]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const caseId = btn.getAttribute('data-open-case');
+      openCaseInDesk(caseId, preferredModeForCase(caseId));
+    });
+  });
+}
+
+function renderStandardsView() {
+  const container = document.getElementById('standards-view');
+  if (!container) return;
+
+  const plans = listPlanProfiles();
+  const rows = [
+    {
+      label: 'TB IGRA & HBsAg lab window',
+      val: (p) => `${p.labRecencyDays['71426-1']} days`
+    },
+    {
+      label: 'HbA1c, eGFR & CRP lab window',
+      val: (p) => `${p.labRecencyDays['4548-4']} days`
+    },
+    {
+      label: 'BMI vitals window',
+      val: (p) => `${p.labRecencyDays['39156-5']} days`
+    },
+    {
+      label: 'Prior step-therapy date evidence',
+      val: (p) =>
+        p.trialEvidenceMode === 'duration_sufficient'
+          ? 'Stated duration accepted without start and stop dates'
+          : 'Calendar start and stop dates required'
+    },
+    {
+      label: 'Patient age verification',
+      val: (p) =>
+        p.ageVerificationMode === 'allow_approx_clearing_cutoff_by_2y'
+          ? 'Approximate age allowed when 2+ years clear of cutoff'
+          : 'Exact date of birth required'
+    },
+    {
+      label: 'Separate fax prescriber signature',
+      val: (p) => (p.requirePrescriberSignature ? 'Required on every packet' : 'Waived on electronic orders')
+    }
+  ];
+
+  const headerCols = plans
+    .map((p) => {
+      const isActive = p.id === state.selectedPlanId;
+      return `
+        <th scope="col" class="${isActive ? 'is-active-col' : ''}">
+          ${escapeHtml(p.name)}
+          <span class="plan-col-sub">${escapeHtml(p.payerOrgName)}</span>
+          <button type="button" class="plan-pick-btn ${isActive ? 'is-active' : ''}" data-pick-plan="${escapeHtml(p.id)}">
+            ${isActive ? '✓ Active rulebook' : 'Activate rulebook'}
+          </button>
+        </th>
+      `;
+    })
+    .join('');
+
+  const bodyRows = rows
+    .map(
+      (r) => `
+      <tr>
+        <th scope="row">${escapeHtml(r.label)}</th>
+        ${plans
+          .map((p) => `<td class="${p.id === state.selectedPlanId ? 'is-active-col' : ''}">${escapeHtml(r.val(p))}</td>`)
+          .join('')}
+      </tr>
+    `
+    )
+    .join('');
+
+  const mobilePlanCards = plans
+    .map((p) => {
+      const isActive = p.id === state.selectedPlanId;
+      return `
+        <article class="rulebook-card ${isActive ? 'is-active' : ''}">
+          <div class="rulebook-card-head">
+            <div>
+              <h2 class="rulebook-card-title">${escapeHtml(p.name)}</h2>
+              <p class="plan-col-sub">${escapeHtml(p.payerOrgName)}</p>
+            </div>
+            <button type="button" class="plan-pick-btn ${isActive ? 'is-active' : ''}" data-pick-plan="${escapeHtml(p.id)}">
+              ${isActive ? '✓ Active rulebook' : 'Activate rulebook'}
+            </button>
+          </div>
+          <dl class="rules-dl">
+            ${rows
+              .map(
+                (r) => `
+              <div class="rules-dl-row">
+                <dt>${escapeHtml(r.label)}</dt>
+                <dd>${escapeHtml(r.val(p))}</dd>
+              </div>
+            `
+              )
+              .join('')}
+          </dl>
+        </article>
+      `;
+    })
+    .join('');
+
+  container.innerHTML = `
+    <div class="standards-head">
+      <span class="overview-kicker">Plan rulebooks &amp; public standards</span>
+      <h1 class="standards-title">Fictional payer rulebooks and public clinical citations</h1>
+      <p class="standards-standfirst">
+        Every referral in the workbench is evaluated deterministically against the active fictional rulebook while keeping wire invariants, administrative packet readiness, and provenance steward checks separate from clinical criteria.
+      </p>
+    </div>
+
+    <div class="rules-table-wrap">
+      <table class="rules-table">
+        <thead>
+          <tr>
+            <th scope="col">Rulebook parameter</th>
+            ${headerCols}
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="rules-cards-mobile" aria-label="Fictional payer rulebook comparison">
+      ${mobilePlanCards}
+    </div>
+
+    <div class="standards-grid">
+      <section class="standards-group">
+        <h3>Interoperability &amp; regulatory specifications</h3>
+        <ul class="standards-list">
+          <li><strong>CMS-0057-F Interoperability and Prior Authorization Final Rule:</strong> 72-hour expedited and 7-calendar-day standard turnaround windows with FHIR Prior Authorization APIs. <a href="https://www.cms.gov/newsroom/fact-sheets/cms-interoperability-and-prior-authorization-final-rule-cms-0057-f" target="_blank" rel="noopener">CMS Fact Sheet</a></li>
+          <li><strong>HL7 Da Vinci CRD, DTR, and PAS:</strong> CDS Hooks order-select coverage cards, QuestionnaireResponse prefill, and Claim use="preauthorization" round-trip. <a href="https://hl7.org/fhir/us/davinci-pas/" target="_blank" rel="noopener">Da Vinci PAS IG</a></li>
+          <li><strong>HL7 US Core Provenance (FHIR R4):</strong> Target lineage, establishment activity modes, and custodian steward accountability. <a href="https://hl7.org/fhir/us/core/StructureDefinition-us-core-provenance.html" target="_blank" rel="noopener">US Core Provenance</a></li>
+          <li><strong>ASC X12N 005010X217 (278) &amp; HL7 v2.5.1:</strong> HCR01 A1/A3/A4 action codes, PWK01 pended attachment requests, and MSH-1 segment indexing. <a href="./docs/SOURCES.md">Full source bibliography</a></li>
+        </ul>
+      </section>
+
+      <section class="standards-group">
+        <h3>Clinical guidelines &amp; FDA prescribing labels</h3>
+        <ul class="standards-list">
+          <li><strong>AAD-NPF Psoriasis Biologics Guideline:</strong> High-impact hand, foot, scalp, face, or genital involvement and methotrexate reproductive planning contraindication. <a href="https://pubmed.ncbi.nlm.nih.gov/30772098/" target="_blank" rel="noopener">PubMed 30772098</a></li>
+          <li><strong>AGA Crohn Disease Clinical Guideline:</strong> Biologic positioning and pre-treatment TB and hepatitis B safety screening. <a href="https://pubmed.ncbi.nlm.nih.gov/34051985/" target="_blank" rel="noopener">PubMed 34051985</a></li>
+          <li><strong>2021 ACR Rheumatoid Arthritis Guideline:</strong> Targeted synthetic DMARD escalation after conventional or biologic DMARD trial. <a href="https://pubmed.ncbi.nlm.nih.gov/34101376/" target="_blank" rel="noopener">PubMed 34101376</a></li>
+          <li><strong>FDA Wegovy Label &amp; AHS Migraine Consensus:</strong> Cardiometabolic BMI criteria and CGRP preventive migraine thresholds. <a href="./docs/SOURCES.md">All clinical sources</a></li>
+        </ul>
+      </section>
+    </div>
+  `;
+
+  container.querySelectorAll('[data-pick-plan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedPlanId = btn.getAttribute('data-pick-plan');
+      state.copiedNotice = '';
+      render();
+    });
+  });
 }
 
 function renderPipeline(activeEval) {
@@ -409,7 +802,6 @@ function renderProvenanceRow(p) {
 function renderProvenanceView(activeEval) {
   const v = activeEval.validation;
   const c = activeEval.caseItem;
-  const hasBlocks = v.provenanceChecks.some((p) => p.blocksAutomation);
   const isConfirmed = Boolean(state.provenanceConfirmedByCase[c.id]);
   const provenanceResources = (activeEval.intakeBundle.entry || [])
     .map((e) => e.resource)
@@ -449,7 +841,6 @@ function renderProvenanceView(activeEval) {
 
 function renderRoundTripSpotlight(activeEval) {
   const rt = activeEval.roundTrip;
-  const c = activeEval.caseItem;
   const stage = state.activeRoundTripStage;
 
   if (stage === 'crd') {
@@ -579,7 +970,6 @@ function renderRoundTripSpotlight(activeEval) {
     `;
   }
 
-  // Default stage: Stage 4 Payer ClaimResponse + X12 278 Disposition
   const pr = rt.payerResponse;
   const dispBadge = dispositionBadge(pr.disposition);
   const canAttestProv = activeEval.validation.overallStatus === 'hold_provenance_review';
@@ -791,12 +1181,6 @@ function bindDeskEvents(activeEval) {
     });
   });
 
-  document.getElementById('confirm-prov-btn')?.addEventListener('click', () => {
-    state.provenanceConfirmedByCase[caseId] = true;
-    state.copiedNotice = '✓ Human provenance attestation recorded';
-    render();
-  });
-
   document.getElementById('reset-prov-btn')?.addEventListener('click', () => {
     delete state.provenanceConfirmedByCase[caseId];
     state.copiedNotice = '';
@@ -849,9 +1233,14 @@ function bindDeskEvents(activeEval) {
 
 function render() {
   renderPlanSelector();
+  renderNavigation();
+
   const allEvals = SYNTHETIC_CASES.map((c) => evaluateWithState(c));
   const selectedCase = getCaseById(state.selectedCaseId);
   const activeEval = allEvals.find((ev) => ev.caseItem.id === selectedCase.id) || allEvals[0];
+
+  renderOverviewView(allEvals);
+  renderStandardsView();
 
   renderPipeline(activeEval);
   renderQueue(allEvals);
@@ -887,10 +1276,37 @@ function render() {
   });
 }
 
+document.querySelectorAll('.nav-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    state.activeView = tab.getAttribute('data-view') || 'overview';
+    render();
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+  });
+});
+
+document.getElementById('brand-home-link')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  state.activeView = 'overview';
+  render();
+  if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+});
+
 document.getElementById('plan-select')?.addEventListener('change', (e) => {
   state.selectedPlanId = e.target.value;
   state.copiedNotice = '';
   render();
 });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => {
+    const nowNarrow = window.innerWidth <= 640;
+    if (nowNarrow !== lastViewportNarrow) {
+      lastViewportNarrow = nowNarrow;
+      if (state.activeView === 'overview') {
+        render();
+      }
+    }
+  });
+}
 
 render();

@@ -3,85 +3,101 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
   <title>FHIR Handoff Desk · Specialty Referral and Prior Authorization Workbench</title>
   <meta name="description" content="Deterministic HL7 v2.5.1, HL7 FHIR R4 Provenance steward gating, and CMS-0057-F Da Vinci CRD, DTR, and PAS prior authorization round-trip workbench on synthetic patients.">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand-block">
-        <div class="brand-row">
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="masthead-left">
+        <a class="brand-link" href="#overview" id="brand-home-link" aria-label="FHIR Handoff Desk overview">
           <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
-              <rect x="3" y="4" width="11" height="24" rx="2.5" stroke="currentColor" stroke-width="2.5"/>
-              <rect x="18" y="4" width="11" height="24" rx="2.5" stroke="currentColor" stroke-width="2.5"/>
-              <path d="M14 12h4M14 20h4" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-              <circle cx="8.5" cy="12" r="1.8" fill="currentColor"/>
-              <circle cx="23.5" cy="20" r="1.8" fill="currentColor"/>
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <path d="M12 7H7.5C6.4 7 5.5 7.9 5.5 9V23C5.5 24.1 6.4 25 7.5 25H12" stroke="#112124" stroke-width="2.4" stroke-linecap="square"/>
+              <path d="M20 7H24.5C25.6 7 26.5 7.9 26.5 9V23C26.5 24.1 25.6 25 24.5 25H20" stroke="#135d54" stroke-width="2.4" stroke-linecap="square"/>
+              <path d="M10.5 13H21.5M10.5 19H21.5" stroke="#135d54" stroke-width="2.2" stroke-linecap="round"/>
+              <circle cx="10.5" cy="13" r="2" fill="#112124"/>
+              <circle cx="21.5" cy="19" r="2" fill="#135d54"/>
             </svg>
           </span>
-          <h1 class="brand-title">FHIR Handoff Desk</h1>
-        </div>
-        <p class="brand-sub">Closed-loop HL7 v2.5.1, FHIR R4 Provenance steward gating, and CMS-0057-F prior authorization round-trip</p>
+          <span class="brand-title">FHIR Handoff Desk</span>
+        </a>
+
+        <nav class="mast-nav" aria-label="Sections">
+          <button type="button" class="nav-tab is-active" data-view="overview" aria-current="page">Overview</button>
+          <button type="button" class="nav-tab" data-view="desk">Referral desk</button>
+          <button type="button" class="nav-tab" data-view="standards">Plan rules &amp; sources</button>
+        </nav>
       </div>
 
       <div class="plan-picker">
-        <label class="plan-label" for="plan-select">Active plan rulebook</label>
+        <label class="plan-label" for="plan-select">Rulebook</label>
         <select id="plan-select" class="plan-select" aria-label="Select health plan rulebook"></select>
       </div>
     </div>
   </header>
 
   <main class="shell">
-    <section class="pipeline-strip" id="pipeline-strip" aria-label="Closed-loop handoff pipeline"></section>
+    <section id="overview-view" class="overview-view" aria-label="Referral intake overview"></section>
 
-    <div class="workspace">
-      <aside class="queue-column" aria-label="Specialty referral intake queue">
-        <div class="queue-header">
-          <h2 class="section-heading">Intake queue</h2>
-          <span class="queue-count" id="queue-summary"></span>
-        </div>
-        <div class="queue-filter-row" id="queue-filters" role="group" aria-label="Filter referral queue"></div>
-        <div class="queue-list" id="queue-list"></div>
-      </aside>
+    <section id="desk-view" class="desk-view" hidden aria-label="Referral workbench">
+      <section class="pipeline-strip" id="pipeline-strip" aria-label="Closed-loop handoff pipeline"></section>
 
-      <section class="desk-column" aria-live="polite">
-        <div id="next-move-card" class="next-move-card"></div>
+      <div class="workspace">
+        <aside class="queue-column" aria-label="Specialty referral intake queue">
+          <div class="queue-header">
+            <h2 class="section-heading">Intake queue</h2>
+            <span class="queue-count" id="queue-summary"></span>
+          </div>
+          <div class="queue-filter-row" id="queue-filters" role="group" aria-label="Filter referral queue"></div>
+          <div class="queue-list" id="queue-list"></div>
+        </aside>
 
-        <nav class="mode-bar" role="tablist" aria-label="Inspection view">
-          <button type="button" role="tab" class="mode-btn is-active" data-mode="readiness" aria-selected="true">
-            Readiness check
-          </button>
-          <button type="button" role="tab" class="mode-btn" data-mode="provenance" aria-selected="false">
-            Provenance + steward
-          </button>
-          <button type="button" role="tab" class="mode-btn" data-mode="roundtrip" aria-selected="false">
-            CMS-0057-F round-trip
-          </button>
-          <button type="button" role="tab" class="mode-btn" data-mode="translator" aria-selected="false">
-            HL7 v2 to FHIR R4
-          </button>
-        </nav>
+        <section class="desk-column" aria-live="polite">
+          <div id="next-move-card" class="next-move-card"></div>
 
-        <div id="desk-body" class="desk-body"></div>
-      </section>
-    </div>
+          <nav class="mode-bar" role="tablist" aria-label="Inspection view">
+            <button type="button" role="tab" class="mode-btn is-active" data-mode="readiness" aria-selected="true">
+              Readiness check
+            </button>
+            <button type="button" role="tab" class="mode-btn" data-mode="provenance" aria-selected="false">
+              Provenance + steward
+            </button>
+            <button type="button" role="tab" class="mode-btn" data-mode="roundtrip" aria-selected="false">
+              CMS-0057-F round-trip
+            </button>
+            <button type="button" role="tab" class="mode-btn" data-mode="translator" aria-selected="false">
+              HL7 v2 to FHIR R4
+            </button>
+          </nav>
+
+          <div id="desk-body" class="desk-body"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="standards-view" class="standards-view" hidden aria-label="Plan rules and clinical sources"></section>
   </main>
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <p class="footer-note">
-        Screens are demos with fictional data. Aligned to HL7 v2.5.1, HL7 FHIR R4 Provenance, CMS-0057-F, and HL7 Da Vinci CRD, DTR, and PAS implementation guides. Not validated for clinical use.
-      </p>
-      <p class="footer-links">
+      <div class="footer-author">
+        <strong>Independent portfolio work by Kevin Madden</strong>
+        <p class="footer-note">
+          Built on personal time and equipment, using only public or synthetic data. Not affiliated with or sponsored by any employer. Screens are demos with fictional data.
+        </p>
+      </div>
+      <div class="footer-links">
         <a href="https://github.com/kvmadden/fhir-handoff-desk">Source and tests</a>
-        <span aria-hidden="true">·</span>
         <a href="./docs/SOURCES.md">Standards and clinical sources</a>
-        <span aria-hidden="true">·</span>
         <a href="mailto:kevin@kvmadden.com">kevin@kvmadden.com</a>
-      </p>
+      </div>
     </div>
   </footer>
 

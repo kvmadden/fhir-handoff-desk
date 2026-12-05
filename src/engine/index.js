@@ -38,10 +38,11 @@ export function evaluateCase(caseItem, options = {}) {
   let intakeBundle = null;
   let metadata = null;
 
-  if (options.hl7Override || caseItem.hl7Message) {
-    const translated = translateHl7v2ToFhirBundle(options.hl7Override || caseItem.hl7Message, {
-      referenceDate: caseItem.referenceDate
-    });
+  if (options.hl7Override !== undefined || caseItem.hl7Message) {
+    const translated = translateHl7v2ToFhirBundle(
+      options.hl7Override !== undefined ? options.hl7Override : caseItem.hl7Message,
+      { referenceDate: caseItem.referenceDate }
+    );
     intakeBundle = translated.bundle;
     metadata = translated.metadata;
   } else {
