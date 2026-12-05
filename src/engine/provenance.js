@@ -3,6 +3,7 @@
 // definition version governed it, and its explicit freshness and expiry window.
 
 import { CODE_SYSTEMS, PROFILES } from './terminology.js';
+import { sha256Hex } from './sha256.js';
 
 const EXT_BASE = 'https://kvmadden.github.io/fhir-handoff-desk/StructureDefinition/provenance-';
 
@@ -116,7 +117,8 @@ export function buildProvenanceResource({
   freshnessDays,
   authorRef,
   authorDisplay = 'Structured EHR Interface',
-  sourceTrace = 'FHIR Bundle entry'
+  sourceTrace = 'FHIR Bundle entry',
+  targetSha256
 }) {
   const canonical = DEFINITION_STEWARD_REGISTRY[factDomain] || DEFINITION_STEWARD_REGISTRY['clinical-indication'];
   const resolvedDefId = definitionId || canonical.definitionId;
@@ -125,6 +127,7 @@ export function buildProvenanceResource({
   const resolvedWindow = Number(freshnessDays ?? canonical.defaultFreshnessDays);
   const resolvedOccurred = occurredDate || (recordedTimestamp ? recordedTimestamp.slice(0, 10) : '2026-12-05');
   const expiresOn = addDaysIso(resolvedOccurred, resolvedWindow);
+  const resolvedSha256 = targetSha256 || `sha256:${sha256Hex(`${resolvedDefId}|${resolvedVersion}|${sourceTrace}`)}`;
   const modeMeta = PROVENANCE_MODES[mode] || {
     code: mode,
     label: String(mode || 'unrecognized')
@@ -184,7 +187,13 @@ export function buildProvenanceResource({
     entity: [
       {
         role: 'source',
-        what: { display: sourceTrace }
+        what: {
+          display: sourceTrace,
+          identifier: {
+            system: 'urn:pa-desk:sha256-target',
+            value: resolvedSha256
+          }
+        }
       }
     ],
     extension: [
@@ -240,7 +249,8 @@ export function parseProvenanceResource(prov) {
     freshnessDays,
     expiresOn,
     authorDisplay: authorAgent?.who?.display || authorAgent?.who?.reference || 'Unknown source',
-    sourceTrace: prov.entity?.[0]?.what?.display || `Provenance/${prov.id}`
+    sourceTrace: prov.entity?.[0]?.what?.display || `Provenance/${prov.id}`,
+    targetSha256: prov.entity?.[0]?.what?.identifier?.value || null
   };
 }
 

@@ -7,6 +7,24 @@ export {
   validateNpi
 } from './terminology.js';
 export { PLAN_PROFILES, getPlanProfile, listPlanProfiles } from './plans.js';
+export { sha256Hex } from './sha256.js';
+export {
+  REDACTION_VERSION,
+  BLOCKED_TEXT,
+  PII_REDACTION_BENCHMARK,
+  normalizePeopleMap,
+  extractPreservedClinicalSpans,
+  redactClinicalNote,
+  assertSendable
+} from './redaction-gate.js';
+export {
+  ROUTING_EVAL_120_BENCHMARK,
+  EVIDENCE_CRITERIA_PROFILES,
+  verifyVerbatimSpan,
+  routeCriterionCall,
+  mapChartEvidence
+} from './evidence-map.js';
+export { CASE_FAX_FIXTURES, getCaseFaxFixture } from './case-fax-notes.js';
 export {
   PROVENANCE_EXTENSIONS,
   PROVENANCE_MODES,
@@ -28,10 +46,39 @@ export { validateHandoffBundle } from './validator.js';
 export { buildDaVinciPasBundle, buildCms0057RoundTrip } from './davinci-pas.js';
 export { SYNTHETIC_CASES, getCaseById } from './cases.js';
 
+import { redactClinicalNote } from './redaction-gate.js';
+import { mapChartEvidence } from './evidence-map.js';
+import { getCaseFaxFixture } from './case-fax-notes.js';
 import { translateHl7v2ToFhirBundle } from './hl7v2-translator.js';
 import { applyHumanProvenanceAttestation } from './provenance.js';
 import { validateHandoffBundle } from './validator.js';
 import { buildDaVinciPasBundle, buildCms0057RoundTrip } from './davinci-pas.js';
+
+function extractPacketSignals(intakeBundle) {
+  const qr = (intakeBundle?.entry || [])
+    .map((e) => e?.resource)
+    .find((r) => r && r.resourceType === 'QuestionnaireResponse');
+  const packetItem = (qr?.item || []).find((i) => i.linkId === 'packet-integrity');
+  const rawJson = packetItem?.answer?.[0]?.valueString;
+  if (!rawJson) {
+    return { ocrConfidence: 98, missingPages: [] };
+  }
+  try {
+    const parsed = JSON.parse(rawJson);
+    const received = new Set(Array.isArray(parsed.pagesReceived) ? parsed.pagesReceived : []);
+    const expected = Number(parsed.pagesExpected || received.size || 1);
+    const missingPages = [];
+    for (let p = 1; p <= expected; p += 1) {
+      if (!received.has(p)) missingPages.push(p);
+    }
+    return {
+      ocrConfidence: Number(parsed.ocrConfidence ?? 98),
+      missingPages
+    };
+  } catch {
+    return { ocrConfidence: 98, missingPages: [] };
+  }
+}
 
 export function evaluateCase(caseItem, options = {}) {
   const planId = options.planId || 'meridian-strict';
@@ -60,6 +107,30 @@ export function evaluateCase(caseItem, options = {}) {
     });
   }
 
+  // Gate 1: Deterministic PHI Redaction + Fail-Closed Send Guard
+  const faxFixture = getCaseFaxFixture(caseItem.id);
+  const rawFaxText = options.faxOverride !== undefined ? options.faxOverride : faxFixture.rawClinicFax;
+  const redaction = redactClinicalNote(rawFaxText, {
+    profile: 'identifiers',
+    peopleMap: faxFixture.peopleMap,
+    simulateFault: Boolean(options.simulateRedactorFault)
+  });
+
+  // Gate 2: Verbatim Character-Offset Evidence Mapping on PHI-Scrubbed Chart
+  const packetSignals = extractPacketSignals(intakeBundle);
+  const effectiveOcr =
+    options.ocrConfidenceOverride !== undefined
+      ? options.ocrConfidenceOverride
+      : faxFixture.ocrConfidenceOverride ?? packetSignals.ocrConfidence;
+
+  const evidenceMap = mapChartEvidence(redaction, {
+    criteriaProfileId: faxFixture.criteriaProfileId,
+    ocrConfidence: effectiveOcr,
+    missingPages: packetSignals.missingPages,
+    undatedTrial: Boolean(faxFixture.undatedTrial) && planId !== 'pelican-flex'
+  });
+
+  // Gate 3 & Gate 4: FHIR R4 Validation, Provenance Steward Gate, and CMS-0057-F 278 Round-Trip
   const validation = validateHandoffBundle(intakeBundle, {
     planId,
     protocolId: caseItem.protocolId,
@@ -75,6 +146,8 @@ export function evaluateCase(caseItem, options = {}) {
     caseItem,
     intakeBundle,
     metadata,
+    redaction,
+    evidenceMap,
     validation,
     pasBundle: pas.pasBundle,
     closedLoopTask: pas.closedLoopTask,

@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f8fa">
-  <title>FHIR Handoff Desk · Prior Authorization Pre-Check &amp; Interoperability Workbench</title>
-  <meta name="description" content="Plain-English clinical prior authorization pre-check walkthrough, published CAQH, AMA, and CMS-0057-F business case, Week-1 data pull plan, and deterministic 8-Rx HL7 v2 to FHIR R4 workbench.">
+  <title>PA Desk · From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.</title>
+  <meta name="description" content="PA Desk: From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission. Unites deterministic PHI redaction, verbatim chart evidence mapping, US Core FHIR R4 Provenance, and CMS-0057-F X12 278 round-trips.">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header class="masthead">
     <div class="masthead-inner">
-      <a class="brand-link" href="#pitch" id="brand-home-link" aria-label="FHIR Handoff Desk home">
+      <a class="brand-link" href="#pitch" id="brand-home-link" aria-label="PA Desk home">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
             <rect x="1.5" y="1.5" width="29" height="29" rx="4" fill="#f6f8fa" stroke="#dce3ea" stroke-width="1.2"/>
             <path d="M12 7H7.5C6.4 7 5.5 7.9 5.5 9V23C5.5 24.1 6.4 25 7.5 25H12" stroke="#0f172a" stroke-width="2.4" stroke-linecap="square"/>
             <path d="M20 7H24.5C25.6 7 26.5 7.9 26.5 9V23C26.5 24.1 25.6 25 24.5 25H20" stroke="#0d9488" stroke-width="2.4" stroke-linecap="square"/>
@@ -27,13 +27,13 @@
           </svg>
         </span>
         <span class="brand-text">
-          <span class="brand-title">FHIR Handoff Desk</span>
-          <span class="brand-tag">Prior Auth Pre-Check Blueprint</span>
+          <span class="brand-title">PA Desk</span>
+          <span class="brand-tag">From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.</span>
         </span>
       </a>
 
       <nav class="mast-nav" aria-label="Primary sections">
-        <button type="button" class="nav-tab is-active" data-view="pitch" aria-current="page">1 · Pitch &amp; Walkthrough</button>
+        <button type="button" class="nav-tab is-active" data-view="pitch" aria-current="page">1 · Pitch &amp; 4-Gate Pipeline</button>
         <button type="button" class="nav-tab" data-view="case">2 · Published Case</button>
         <button type="button" class="nav-tab" data-view="data-ask">3 · Week-1 Data Ask</button>
         <button type="button" class="nav-tab" data-view="desk">4 · Full 8-Rx Workbench</button>
@@ -42,7 +42,7 @@
   </header>
 
   <main class="shell">
-    <section id="pitch-view" class="chapter-view" aria-label="Pitch and 4-gate prior authorization walkthrough"></section>
+    <section id="pitch-view" class="chapter-view" aria-label="PA Desk executive pitch and 4-stage prior authorization safety pipeline"></section>
 
     <section id="case-view" class="chapter-view" hidden aria-label="Published business case and PA rework calculator"></section>
 
@@ -51,10 +51,10 @@
     <section id="desk-view" class="desk-view" hidden aria-label="Full 8-prescription interoperability workbench">
       <div class="workbench-topbar">
         <div class="workbench-intro">
-          <span class="blueprint-kicker">Section 4 · Live Interoperability Engine</span>
-          <h1 class="workbench-title">Full 8-Rx Synthetic Cohort &amp; Payload Inspector</h1>
+          <span class="blueprint-kicker">Section 4 · Live Unified Interoperability Engine</span>
+          <h1 class="workbench-title">Full 8-Rx Synthetic Cohort &amp; 4-Gate Payload Inspector</h1>
           <p class="workbench-sub">
-            Inspect raw HL7 v2.5.1 translation, US Core FHIR R4 Provenance steward holds, and CMS-0057-F PAS + X12 278 responses across three synthetic plan rulebooks.
+            Inspect Gate 1 deterministic PHI redaction, Gate 2 verbatim character-offset chart quotes, Gate 3 US Core FHIR R4 Provenance steward holds, and Gate 4 CMS-0057-F PAS + X12 278 responses across three synthetic plan rulebooks.
           </p>
         </div>
 
@@ -82,6 +82,9 @@
           <nav class="mode-bar" role="tablist" aria-label="Inspection view">
             <button type="button" role="tab" class="mode-btn is-active" data-mode="readiness" aria-selected="true">
               Readiness check
+            </button>
+            <button type="button" role="tab" class="mode-btn" data-mode="redaction" aria-selected="false">
+              PHI + evidence
             </button>
             <button type="button" role="tab" class="mode-btn" data-mode="provenance" aria-selected="false">
               Provenance + steward
@@ -111,7 +114,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-author">
-        <strong>Independent portfolio work by Kevin Madden</strong>
+        <strong>PA Desk · Independent portfolio work by Kevin Madden</strong>
         <p class="footer-note">
           Built on personal time and equipment, using only public benchmarks and synthetic patient records. Not affiliated with or sponsored by any employer. Screens are demos with fictional data.
         </p>

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Command-line interface for FHIR Handoff Desk.
+// Command-line interface for PA Desk.
 // Usage:
 //   node ./bin/fhir-handoff.mjs --all [--plan meridian-strict|pelican-flex|harbor-tight]
 //   node ./bin/fhir-handoff.mjs --case simone-beaulieu-provenance-gate [--provenance] [--roundtrip] [--json]
@@ -116,8 +116,12 @@ function printSingleEvaluation(label, result, opts) {
     `  CMS-0057-F Round-Trip: CRD (${rt.crd.hook}) -> DTR (${rt.dtr.prefilledCount}/${rt.dtr.totalCount}) -> PAS (${rt.pas.entryCount} entries) -> ClaimResponse [${pr.disposition} · X12 278 ${pr.x12.hcr01Code} · ${authSummary}]\n`
   );
   process.stdout.write(`  Next move (${v.oneNextMove.owner}): ${v.oneNextMove.headline}\n`);
-  process.stdout.write(
-    `  Scorecard: Schema ${v.counts.schemaPass}/${v.counts.schemaTotal} · Admin ${v.counts.adminPass}/${v.counts.adminTotal} · Clinical ${v.counts.clinicalMeets}/${v.counts.clinicalTotal} · Provenance ${v.counts.provenanceVerified}/${v.counts.provenanceTotal}\n`
+  if (result.redaction && result.evidenceMap) {
+    process.stdout.write(
+      `  Gate 1 PHI Redaction: ${result.redaction.status} (${result.redaction.identifierCount} IDs stripped, ${result.redaction.preservedCount} clinical spans kept) | Gate 2 Evidence Map: ${result.evidenceMap.counts.found}/${result.evidenceMap.counts.total} verbatim quotes (${result.evidenceMap.routingDecision})\n`
+    );
+  }
+  process.stdout.write(`  Scorecard: Schema ${v.counts.schemaPass}/${v.counts.schemaTotal} · Admin ${v.counts.adminPass}/${v.counts.adminTotal} · Clinical ${v.counts.clinicalMeets}/${v.counts.clinicalTotal} · Provenance ${v.counts.provenanceVerified}/${v.counts.provenanceTotal}\n`
   );
 
   for (const check of [...v.schemaChecks, ...v.adminChecks, ...v.clinicalChecks, ...v.provenanceChecks]) {
@@ -156,7 +160,7 @@ const args = parseArgs(process.argv.slice(2));
 if (args.help) {
   process.stdout.write(
     [
-      'FHIR Handoff Desk CLI',
+      'PA Desk CLI · From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.',
       '  --all                    Evaluate all 8 synthetic specialty referral and PA cases',
       '  --case <id>              Evaluate one synthetic case by ID',
       '  --plan <planId>          meridian-strict (default), pelican-flex, or harbor-tight',
