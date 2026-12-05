@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FHIR Handoff Desk · Specialty Referral and Prior Authorization Workbench</title>
+  <meta name="description" content="Deterministic HL7 v2.5.1, HL7 FHIR R4, and HL7 Da Vinci PAS pre-submission readiness desk for closed-loop specialty referrals and prior authorizations on synthetic patients.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-block">
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+              <rect x="3" y="4" width="11" height="24" rx="2.5" stroke="currentColor" stroke-width="2.5"/>
+              <rect x="18" y="4" width="11" height="24" rx="2.5" stroke="currentColor" stroke-width="2.5"/>
+              <path d="M14 12h4M14 20h4" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="8.5" cy="12" r="1.8" fill="currentColor"/>
+              <circle cx="23.5" cy="20" r="1.8" fill="currentColor"/>
+            </svg>
+          </span>
+          <h1 class="brand-title">FHIR Handoff Desk</h1>
+        </div>
+        <p class="brand-sub">Closed-loop HL7 v2.5.1, FHIR R4, and Da Vinci PAS pre-submission verification for specialty referrals</p>
+      </div>
+
+      <div class="plan-picker">
+        <label class="plan-label" for="plan-select">Active plan rulebook</label>
+        <select id="plan-select" class="plan-select" aria-label="Select health plan rulebook"></select>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="pipeline-strip" id="pipeline-strip" aria-label="Closed-loop handoff pipeline"></section>
+
+    <div class="workspace">
+      <aside class="queue-column" aria-label="Specialty referral intake queue">
+        <div class="queue-header">
+          <h2 class="section-heading">Intake queue</h2>
+          <span class="queue-count" id="queue-summary"></span>
+        </div>
+        <div class="queue-filter-row" id="queue-filters" role="group" aria-label="Filter referral queue"></div>
+        <div class="queue-list" id="queue-list"></div>
+      </aside>
+
+      <section class="desk-column" aria-live="polite">
+        <div id="next-move-card" class="next-move-card"></div>
+
+        <nav class="mode-bar" role="tablist" aria-label="Inspection view">
+          <button type="button" role="tab" class="mode-btn is-active" data-mode="readiness" aria-selected="true">
+            Readiness check
+          </button>
+          <button type="button" role="tab" class="mode-btn" data-mode="translator" aria-selected="false">
+            HL7 v2 to FHIR R4
+          </button>
+          <button type="button" role="tab" class="mode-btn" data-mode="pas" aria-selected="false">
+            Da Vinci PAS + Task
+          </button>
+        </nav>
+
+        <div id="desk-body" class="desk-body"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p class="footer-note">
+        Screens are demos with fictional data. Aligned to HL7 v2.5.1, HL7 FHIR R4, and HL7 Da Vinci CRD, DTR, and PAS implementation guides. Not validated for clinical use.
+      </p>
+      <p class="footer-links">
+        <a href="https://github.com/kvmadden/fhir-handoff-desk">Source and tests</a>
+        <span aria-hidden="true">·</span>
+        <a href="./docs/SOURCES.md">Standards and clinical sources</a>
+        <span aria-hidden="true">·</span>
+        <a href="mailto:kevin@kvmadden.com">kevin@kvmadden.com</a>
+      </p>
+    </div>
+  </footer>
+
+  <script type="module" src="./src/ui/app.js"></script>
+</body>
+</html>

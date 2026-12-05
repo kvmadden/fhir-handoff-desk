@@ -1,0 +1,19 @@
+{
+  "name": "fhir-handoff-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Clinical interoperability workbench and deterministic validator for closed-loop specialty referrals and prior authorizations across HL7 v2.5.1, HL7 FHIR R4, and HL7 Da Vinci PAS.",
+  "type": "module",
+  "bin": {
+    "fhir-handoff": "./bin/fhir-handoff.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "cli": "node ./bin/fhir-handoff.mjs",
+    "serve": "npx --yes serve -l 4173 ."
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "author": "Kevin Madden"
+}
