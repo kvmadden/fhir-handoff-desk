@@ -2,7 +2,7 @@
 
 **From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.**
 
-Live demo: [kvmadden.github.io/fhir-handoff-desk](https://kvmadden.github.io/fhir-handoff-desk/)
+Live demo: [kvmadden.com/pa](https://kvmadden.com/pa/)
 
 Clinics burn 13 hours per physician per week (~40 prior authorizations) faxing chart notes where raw patient identifiers risk leaking into AI prompts, blurry or missing lab scans trigger 10-day payer pends, and unverified OCR quotes get treated like verified chart history. Under the [CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F)](https://www.cms.gov/newsroom/fact-sheets/cms-interoperability-and-prior-authorization-final-rule-cms-0057-f), payers and providers are converging on HL7 FHIR Prior Authorization APIs across Da Vinci CRD, DTR, and PAS before the January 2027 mandate, while real clinical intake still mixes raw faxes, HL7 v2 feeds, and plan-specific rulebooks.
 

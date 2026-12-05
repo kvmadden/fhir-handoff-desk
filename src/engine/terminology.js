@@ -14,7 +14,7 @@ export const CODE_SYSTEMS = Object.freeze({
   PAS_CLAIM_TYPE: 'http://terminology.hl7.org/CodeSystem/claim-type',
   PAS_SUPPORTING_INFO: 'http://hl7.org/fhir/us/davinci-pas/CodeSystem/PASSupportingInfoType',
   PROVENANCE_PARTICIPANT_TYPE: 'http://terminology.hl7.org/CodeSystem/provenance-participant-type',
-  PROVENANCE_MODE: 'https://kvmadden.github.io/fhir-handoff-desk/CodeSystem/provenance-establishment-mode',
+  PROVENANCE_MODE: 'https://kvmadden.com/pa/CodeSystem/provenance-establishment-mode',
   X12_278_REVIEW_ACTION: 'https://codesystem.x12.org/005010/306',
   X12_278_REJECT_REASON: 'https://codesystem.x12.org/005010/901',
   X12_PWK_ATTACHMENT_TYPE: 'https://codesystem.x12.org/005010/755'

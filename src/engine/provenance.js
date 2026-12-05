@@ -5,7 +5,7 @@
 import { CODE_SYSTEMS, PROFILES } from './terminology.js';
 import { sha256Hex } from './sha256.js';
 
-const EXT_BASE = 'https://kvmadden.github.io/fhir-handoff-desk/StructureDefinition/provenance-';
+const EXT_BASE = 'https://kvmadden.com/pa/StructureDefinition/provenance-';
 
 export const PROVENANCE_EXTENSIONS = Object.freeze({
   FACT_DOMAIN: `${EXT_BASE}fact-domain`,

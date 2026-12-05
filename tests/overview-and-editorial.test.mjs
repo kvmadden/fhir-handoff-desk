@@ -17,6 +17,9 @@ describe('Executive 4-chapter structure, Clinical Wire & Blueprint palette, and 
   it('opens on 1 · Pitch & Walkthrough by default while keeping case, data-ask, and desk views hidden in index.html', () => {
     const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
     assert.match(html, /<meta\s+name="theme-color"\s+content="#f6f8fa"\s*>/i);
+    assert.match(html, /<link\s+rel="canonical"\s+href="https:\/\/kvmadden\.com\/pa\/"\s*>/i);
+    assert.match(html, /location\.hostname\.endsWith\('github\.io'\)/);
+    assert.match(html, /location\.replace\('https:\/\/kvmadden\.com\/pa\/'/);
     assert.match(html, /id="pitch-view"/);
     assert.match(html, /<section\s+id="case-view"[^>]*\bhidden\b/);
     assert.match(html, /<section\s+id="data-ask-view"[^>]*\bhidden\b/);
