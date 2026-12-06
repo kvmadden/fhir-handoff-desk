@@ -45,6 +45,15 @@ export {
 export { validateHandoffBundle } from './validator.js';
 export { buildDaVinciPasBundle, buildCms0057RoundTrip } from './davinci-pas.js';
 export { SYNTHETIC_CASES, getCaseById } from './cases.js';
+export {
+  UCUM_CONVERSION_FACTORS,
+  normalizeClinicalMeasurement,
+  calculateBmiFromObservation,
+  calculateCkdEpi2021Egfr,
+  X12_278_AAA_RECOVERY_CATALOG,
+  mapX12AaaRejectToRecovery,
+  summarizeAaaRecoveryPlan
+} from './clinicalCalculators.js';
 
 import { redactClinicalNote } from './redaction-gate.js';
 import { mapChartEvidence } from './evidence-map.js';

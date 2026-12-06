@@ -24,10 +24,13 @@ Both historical evaluations below were run offline on synthetic clinical fixture
 
 ## What is checked
 
+All `86` deterministic `node --test` assertions across `12` suites pass with zero external dependencies:
+
 - **Gate 1 PHI redaction and fail-closed `assertSendable` send guard:** Verifies deterministic removal of synthetic names, DOBs, MRNs, member IDs, phone numbers, and street addresses, preservation of medications, doses, and lab values, and `[redaction-blocked]` refusal on simulated stage faults, invalid profiles, non-string inputs, and unsealed payloads (`tests/redaction-and-evidence.test.mjs`).
 - **Gate 2 verbatim quote offsets, low-OCR Amber holds, and 120-call routing:** Verifies exact character-offset slice reproduction (`scrubbedText.slice(start, end) === quote`), SHA-256 parity against `node:crypto`, rejection of blank or mismatched citations, Amber `needs_review` holds on `<80%` OCR and missing fax pages, and 4-model consensus routing (`tests/redaction-and-evidence.test.mjs`).
 - **HL7 v2 segment indexing, FHIR translation, and Provenance steward gating:** Covers `REF^I12` and `ORM^O01` messages, NPI Luhn check digits, missing middle fax pages, low-OCR negative-finding blocks, partner pregnancy planning contraindications, LOINC recency windows, and `Provenance` / steward version gating (`tests/hl7v2-translator.test.mjs`, `tests/validator-and-rulings.test.mjs`, and `tests/provenance-and-roundtrip.test.mjs`).
 - **CMS-0057-F CRD, DTR, PAS, ClaimResponse, and public text guards:** Verifies `order-select` SLA cards, DTR gap tracking, `Claim` entry ordering, X12 `278` `A1`/`A4`/`A3` mappings, zero dark-mode overrides, zero ellipses, zero real employer or payer names, zero local paths, zero em dashes or prose semicolons, zero emoji, and zero simulated outcome claims (`tests/davinci-pas-and-cli.test.mjs`, `tests/overview-and-editorial.test.mjs`, `tests/ui-and-edge-cases.test.mjs`, and `tests/public-guards.test.mjs`).
+- **2021 CKD-EPI race-free eGFR, UCUM lab normalization, and X12 278 AAA recovery mapping (`src/engine/clinicalCalculators.js`):** Verifies NKF/ASN 2021 race-free creatinine eGFR across male and female kappa/alpha branches and KDIGO G1 to G5 renal PA dose flags, UCUM conversions (`mg/dL` and `mmol/L` for LDL-C/cholesterol and glucose, `mg/dL` and `umol/L` creatinine, NGSP `%` and IFCC `mmol/mol` HbA1c, `lb` and `kg`, and imperial/metric adult BMI), and ANSI X12N `278` `AAA03` reject-code (`15, 33, 41, 42, 56, 57, 72, 73, 79`) remediation and Da Vinci PAS `ClaimResponse` disposition mapping (`tests/clinical-calculators.test.mjs`).
 
 ## Proposed evidence plan
 
