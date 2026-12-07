@@ -21,3 +21,5 @@ jobs:
         run: npm test
       - name: Run CLI smoke check across all synthetic cases
         run: node ./bin/fhir-handoff.mjs --all
+      - name: Run Da Vinci DTR and SARIF 2.1.0 PA gate smoke check
+        run: node ./bin/fhir-pa-gate.mjs --case nadia-kowalski-ready --pas --format sarif

@@ -24,13 +24,14 @@ Both historical evaluations below were run offline on synthetic clinical fixture
 
 ## What is checked
 
-All `86` deterministic `node --test` assertions across `12` suites pass with zero external dependencies:
+All `118` deterministic `node --test` assertions across `15` suites pass with zero external dependencies:
 
 - **Gate 1 PHI redaction and fail-closed `assertSendable` send guard:** Verifies deterministic removal of synthetic names, DOBs, MRNs, member IDs, phone numbers, and street addresses, preservation of medications, doses, and lab values, and `[redaction-blocked]` refusal on simulated stage faults, invalid profiles, non-string inputs, and unsealed payloads (`tests/redaction-and-evidence.test.mjs`).
 - **Gate 2 verbatim quote offsets, low-OCR Amber holds, and 120-call routing:** Verifies exact character-offset slice reproduction (`scrubbedText.slice(start, end) === quote`), SHA-256 parity against `node:crypto`, rejection of blank or mismatched citations, Amber `needs_review` holds on `<80%` OCR and missing fax pages, and 4-model consensus routing (`tests/redaction-and-evidence.test.mjs`).
 - **HL7 v2 segment indexing, FHIR translation, and Provenance steward gating:** Covers `REF^I12` and `ORM^O01` messages, NPI Luhn check digits, missing middle fax pages, low-OCR negative-finding blocks, partner pregnancy planning contraindications, LOINC recency windows, and `Provenance` / steward version gating (`tests/hl7v2-translator.test.mjs`, `tests/validator-and-rulings.test.mjs`, and `tests/provenance-and-roundtrip.test.mjs`).
 - **CMS-0057-F CRD, DTR, PAS, ClaimResponse, and public text guards:** Verifies `order-select` SLA cards, DTR gap tracking, `Claim` entry ordering, X12 `278` `A1`/`A4`/`A3` mappings, zero dark-mode overrides, zero ellipses, zero real employer or payer names, zero local paths, zero em dashes or prose semicolons, zero emoji, and zero simulated outcome claims (`tests/davinci-pas-and-cli.test.mjs`, `tests/overview-and-editorial.test.mjs`, `tests/ui-and-edge-cases.test.mjs`, and `tests/public-guards.test.mjs`).
 - **2021 CKD-EPI race-free eGFR, UCUM lab normalization, and X12 278 AAA recovery mapping (`src/engine/clinicalCalculators.js`):** Verifies NKF/ASN 2021 race-free creatinine eGFR across male and female kappa/alpha branches and KDIGO G1 to G5 renal PA dose flags, UCUM conversions (`mg/dL` and `mmol/L` for LDL-C/cholesterol and glucose, `mg/dL` and `umol/L` creatinine, NGSP `%` and IFCC `mmol/mol` HbA1c, `lb` and `kg`, and imperial/metric adult BMI), and ANSI X12N `278` `AAA03` reject-code (`15, 33, 41, 42, 56, 57, 72, 73, 79`) remediation and Da Vinci PAS `ClaimResponse` disposition mapping (`tests/clinical-calculators.test.mjs`).
+- **HL7 Da Vinci DTR coverage-rule evaluator and OASIS SARIF 2.1.0 CI gate (`src/dtrQuestionnaireGate.mjs` and `bin/fhir-pa-gate.mjs`):** Evaluates deterministic CQL-equivalent `AND`, `OR`, and `NOT` rules over FHIR `Questionnaire` and `QuestionnaireResponse` items, UCUM-normalized laboratory recency windows (`HbA1c` and `LDL-C` within `N` days), and `MedicationDispense` step-therapy `daysSupply` totals while binding populated answers to verified `Provenance` character-offset extensions (`needs-pharmacist-signoff` on un-anchored LLM answers) and emitting GitHub Code Scanning SARIF 2.1.0 diagnostics `PA001` through `PA007` (`tests/dtr-questionnaire-and-sarif.test.mjs`).
 
 ## Proposed evidence plan
 
@@ -58,12 +59,31 @@ node ./bin/fhir-handoff.mjs --all
 node ./bin/fhir-handoff.mjs --case simone-beaulieu-provenance-gate --provenance
 node ./bin/fhir-handoff.mjs --case simone-beaulieu-provenance-gate --confirm-provenance --roundtrip
 node ./bin/fhir-handoff.mjs --case carmen-delgado-plan-sensitive --plan pelican-flex --roundtrip --json
+node ./bin/fhir-pa-gate.mjs --case nadia-kowalski-ready --pas --format sarif
+node ./bin/fhir-pa-gate.mjs path/to/bundle.json --format sarif
 npm run serve
+```
+
+## CMS-0057-F GitHub Code Scanning SARIF 2.1.0 Gate
+
+Teams preparing FHIR prior-authorization pipelines for CMS-0057-F can run `fhir-pa-gate` in pull requests to fail CI on unredacted PHI (`PA001`), missing or drifted `Provenance` (`PA002`), un-anchored LLM `QuestionnaireResponse` answers (`PA003`), broken Da Vinci PAS `Claim` entry ordering or NPI Luhn digits (`PA004`), expired labs (`PA005`), short step-therapy `daysSupply` (`PA006`), or incomplete fax packets (`PA007`), and upload line-anchored SARIF 2.1.0 alerts directly to GitHub Code Scanning:
+
+```yaml
+- name: Run CMS-0057-F FHIR Prior Authorization and Da Vinci DTR Gate
+  run: node ./bin/fhir-pa-gate.mjs fixtures/pas-bundle.json --format sarif --output pa-gate.sarif --no-fail
+
+- name: Upload SARIF 2.1.0 report to GitHub Code Scanning
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: pa-gate.sarif
+
+- name: Enforce blocking PHI, Provenance, and Da Vinci DTR invariants
+  run: node ./bin/fhir-pa-gate.mjs fixtures/pas-bundle.json --format text
 ```
 
 ## Stack
 
-Zero-dependency ES modules (`src/engine`), browser UI (`index.html`, `styles.css`, `src/ui/app.js`), Node CLI (`bin/fhir-handoff.mjs`), and Node's built-in test runner (`node --test`).
+Zero-dependency ES modules (`src/engine` and `src/dtrQuestionnaireGate.mjs`), browser UI (`index.html`, `styles.css`, `src/ui/app.js`), Node CLIs (`bin/fhir-handoff.mjs` and `bin/fhir-pa-gate.mjs`), and Node's built-in test runner (`node --test`).
 
 ## Copyright
 

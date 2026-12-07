@@ -54,6 +54,17 @@ export {
   mapX12AaaRejectToRecovery,
   summarizeAaaRecoveryPlan
 } from './clinicalCalculators.js';
+export {
+  DTR_PROVENANCE_EXTENSIONS,
+  DTR_DEFAULT_TEMPLATES,
+  PA_SARIF_RULES,
+  buildDtrCharacterOffsetProvenance,
+  verifyDtrAnswerProvenance,
+  evaluateDtrCoverageRule,
+  evaluateDtrQuestionnaireGate,
+  runFhirPaGate,
+  buildPaGateSarifReport
+} from '../dtrQuestionnaireGate.mjs';
 
 import { redactClinicalNote } from './redaction-gate.js';
 import { mapChartEvidence } from './evidence-map.js';
