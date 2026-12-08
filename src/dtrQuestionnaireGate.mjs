@@ -6,7 +6,7 @@
 
 import { CODE_SYSTEMS, PROFILES, LOINC_CATALOG } from './engine/terminology.js';
 import { sha256Hex } from './engine/sha256.js';
-import { redactClinicalNote } from './engine/redaction-gate.js';
+import { redactClinicalNote } from './engine/redaction.js';
 import { verifyVerbatimSpan } from './engine/evidence-map.js';
 import {
   PROVENANCE_MODES,

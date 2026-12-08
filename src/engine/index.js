@@ -16,12 +16,11 @@ export {
   extractPreservedClinicalSpans,
   redactClinicalNote,
   assertSendable
-} from './redaction-gate.js';
+} from './redaction.js';
 export {
   ROUTING_EVAL_120_BENCHMARK,
   EVIDENCE_CRITERIA_PROFILES,
   verifyVerbatimSpan,
-  routeCriterionCall,
   mapChartEvidence
 } from './evidence-map.js';
 export { CASE_FAX_FIXTURES, getCaseFaxFixture } from './case-fax-notes.js';
@@ -66,7 +65,7 @@ export {
   buildPaGateSarifReport
 } from '../dtrQuestionnaireGate.mjs';
 
-import { redactClinicalNote } from './redaction-gate.js';
+import { redactClinicalNote } from './redaction.js';
 import { mapChartEvidence } from './evidence-map.js';
 import { getCaseFaxFixture } from './case-fax-notes.js';
 import { translateHl7v2ToFhirBundle } from './hl7v2-translator.js';

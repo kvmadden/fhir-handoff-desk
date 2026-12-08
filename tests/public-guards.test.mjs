@@ -119,7 +119,11 @@ describe('Public privacy, punctuation, glyph, and outcome-claim guards', () => {
       for (const re of LOCAL_PATHS) {
         assert.equal(re.test(raw), false, `${rel} matched local path pattern ${re}`);
       }
-      assert.equal(EM_DASH.test(raw), false, `${rel} contains an em dash (U+2014)`);
+      // src/vendor holds the owner repos' code byte for byte (vendor.json). Their comments are
+      // not desk prose, so the em dash rule applies to them in their own repos, not here.
+      if (!rel.startsWith('src/vendor/')) {
+        assert.equal(EM_DASH.test(raw), false, `${rel} contains an em dash (U+2014)`);
+      }
       assert.equal(EMOJI.test(raw), false, `${rel} contains a Unicode emoji`);
     }
   });
@@ -139,7 +143,7 @@ describe('Public privacy, punctuation, glyph, and outcome-claim guards', () => {
       .replace(/<[^>]+>/g, ' ')
       .replace(/&[a-zA-Z0-9#]+;/g, '');
     assert.equal(htmlBody.includes(';'), false, 'index.html visible copy contains a semicolon');
-    assert.match(htmlBody, /Screens are demos with fictional data\./);
+    assert.match(htmlBody, /not patient records or HIPAA de-identification\./);
 
     const emittedStrings = [];
     for (const plan of listPlanProfiles()) {

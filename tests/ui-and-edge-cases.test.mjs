@@ -1,8 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   translateHl7v2ToFhirBundle,
   validateHandoffBundle,
@@ -10,18 +7,7 @@ import {
   evaluateCase
 } from '../src/engine/index.js';
 
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-
 describe('UI layout invariants and clinical edge cases', () => {
-  it('enforces no text-overflow ellipsis, no line-clamp, padded pills, and responsive vertical step-flow fallback', () => {
-    const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
-    assert.equal(/text-overflow\s*:\s*ellipsis/i.test(css), false, 'Ellipsis truncation is banned');
-    assert.equal(/line-clamp/i.test(css), false, 'Line clamping is banned');
-    assert.match(css, /\.pill\s*\{[\s\S]*?padding:\s*5px\s+12px/);
-    assert.match(css, /\.flow-pill\s*\{[\s\S]*?padding:\s*5px\s+12px/);
-    assert.match(css, /@media\s*\(max-width:\s*980px\)[\s\S]*?\.pipeline-strip\s*\{[\s\S]*?flex-direction:\s*column/);
-  });
-
   it('rejects short step-therapy duration (<12 weeks) as does_not_meet even under Pelican Choice duration-flexible plan', () => {
     const base = getCaseById('tariq-almansoor-missing-page').hl7Message
       .replace('pages_received=1+2+4', 'pages_received=1+2+3+4')

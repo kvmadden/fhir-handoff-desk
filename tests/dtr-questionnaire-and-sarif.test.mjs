@@ -29,7 +29,7 @@ const paGateCli = join(rootDir, 'bin', 'fhir-pa-gate.mjs');
 
 function buildScrubbedGlp1Fixture() {
   const sourceNoteText =
-    'Diagnosis: Type 2 diabetes mellitus (E11.65). Labs: HbA1c 8.4% collected 2026-11-18. Prior therapy: Metformin 1000 mg BID completed 120 days.';
+    'Diagnosis: Type 2 diabetes mellitus (E11.65). Labs: HbA1c 8.4% collected [date]. Prior therapy: Metformin 1000 mg BID completed 120 days.';
   const diagQuote = 'Type 2 diabetes mellitus (E11.65)';
   const diagStart = sourceNoteText.indexOf(diagQuote);
   const diagEnd = diagStart + diagQuote.length;

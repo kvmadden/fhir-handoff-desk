@@ -1,8 +1,8 @@
 {
   "name": "fhir-handoff-desk",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
-  "description": "PA Desk: From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission. Unites deterministic PHI redaction, verbatim chart evidence mapping, US Core FHIR R4 Provenance, and CMS-0057-F X12 278 round-trips.",
+  "description": "Prior Auth Desk: from a messy clinical fax and EHR order to an identifier-screened, provenance-signed FHIR submission. Imports Patient Identifier Screen for redaction and Prior Auth Evidence Review for the verbatim quote check, and owns the FHIR R4 Provenance, HL7 v2 and CMS-0057-F X12 278 gates.",
   "type": "module",
   "bin": {
     "fhir-handoff": "./bin/fhir-handoff.mjs",
@@ -12,7 +12,9 @@
     "test": "node --test tests/*.test.mjs",
     "cli": "node ./bin/fhir-handoff.mjs",
     "gate:sarif": "node ./bin/fhir-pa-gate.mjs",
-    "serve": "npx --yes serve -l 4173 ."
+    "serve": "npx --yes serve -l 4173 .",
+    "vendor:sync": "node scripts/sync-vendor.mjs",
+    "vendor:check": "node scripts/sync-vendor.mjs --check"
   },
   "engines": {
     "node": ">=20.0.0"

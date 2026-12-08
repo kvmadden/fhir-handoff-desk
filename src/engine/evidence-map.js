@@ -1,65 +1,41 @@
-// Deterministic verbatim chart evidence mapper + 120-call 4-model consensus router (Gate 2).
-// Adapted from Kevin Madden's clinical-evidence-map criteria sets, verbatim span checks,
-// and held-out pharmacist-in-the-loop routing evaluation (Design E).
+// Gate 2: tie each fictional plan criterion to an exact quote in the screened chart.
+// The quote check is not copied here. It is verifyVerbatimSpan from Prior Auth Evidence
+// Review, and the routing totals are that repo's published eval/portfolio-aggregate.json,
+// both vendored at the commit pinned in vendor.json by scripts/sync-vendor.mjs.
+// What stays in this file is the desk's own fixture reading: which labeled fax line answers
+// each fictional criterion, and when to hold it for a pharmacist.
 // Synthetic research rules only, not clinical coverage advice.
 
-import { assertSendable } from './redaction-gate.js';
+import { assertSendable } from './redaction.js';
 import { sha256Hex } from './sha256.js';
+import { verifyVerbatimSpan as ownerVerifyVerbatimSpan } from '../vendor/prior-auth-evidence-review/selectiveAbstention.mjs';
+import evidenceAggregate from '../vendor/prior-auth-evidence-review/portfolio-aggregate.js';
 
-export const ROUTING_EVAL_120_BENCHMARK = Object.freeze({
-  totalCalls: 120,
-  syntheticPackets: 24,
-  criteriaPerPacket: 5,
-  autoAssembledCalls: 73,
-  autoAssembledPct: 60.8,
-  autoAssembledDisplayPct: 61,
-  silentCoverageErrors: 0,
-  routedToClinicianCalls: 47,
-  routedToClinicianPct: 39.2,
-  routedToClinicianDisplayPct: 39,
-  routedSplitOrVeto: 6,
-  routedAcceptedNeedsReview: 41,
-  pharmacistRulingsCaught: 5,
-  pharmacistRulingsTotal: 5,
-  designs: Object.freeze([
-    Object.freeze({
-      id: 'design-e',
-      label: 'Design E · 3-of-4 models + verbatim quote check + rules veto',
-      autoDecided: 73,
-      correctAuto: 73,
-      routedToDesk: 47,
-      silentErrors: 0
-    }),
-    Object.freeze({
-      id: 'rules-only',
-      label: 'Design A · Deterministic OCR rules reader alone',
-      autoDecided: 48,
-      correctAuto: 43,
-      routedToDesk: 72,
-      silentErrors: 5
-    }),
-    Object.freeze({
-      id: 'single-model-range',
-      label: 'Design A · Individual frontier models alone (4 evaluated)',
-      autoDecided: 76,
-      correctAuto: 73,
-      routedToDesk: 44,
-      silentErrors: 3
-    }),
-    Object.freeze({
-      id: 'always-found',
-      label: 'Baseline · Unchecked always-found pass-through',
-      autoDecided: 120,
-      correctAuto: 49,
-      routedToDesk: 0,
-      silentErrors: 71
-    })
-  ]),
-  summaryHeadline:
-    '73 of 120 synthetic PA calls (61%) assembled cleanly with 0 silent coverage errors, while 47 of 120 (39%) with conflicting dates, missing labs, or low OCR were held for pharmacist review.',
-  scopeNote:
-    'Offline replay on 24 synthetic packets (5 criteria each, draft labels): auto-assembly requires at least 3-of-4 model agreement, exact verbatim quote reproduction on the scrubbed packet, and zero rules-reader veto.'
-});
+function routingBenchmarkFrom({ bench }) {
+  const r = bench.routing;
+  const pct = (k) => Math.round((1000 * k) / r.calls) / 10;
+  return Object.freeze({
+    source: 'kvmadden/prior-auth-evidence-review eval/portfolio-aggregate.json',
+    design: r.design,
+    totalCalls: r.calls,
+    syntheticPackets: bench.totals.packets,
+    criteriaPerPacket: r.calls / bench.totals.packets,
+    autoAssembledCalls: r.autoDecided,
+    autoAssembledPct: pct(r.autoDecided),
+    autoAssembledDisplayPct: Math.round(pct(r.autoDecided)),
+    silentCoverageErrors: r.silent,
+    routedToClinicianCalls: r.desk,
+    routedToClinicianPct: pct(r.desk),
+    routedToClinicianDisplayPct: Math.round(pct(r.desk)),
+    pharmacistRulingsOnDesk: r.rulingsOnDesk,
+    readerAloneSilentErrors: r.readerAloneSilent,
+    alwaysFoundCorrect: bench.totals.alwaysFound,
+    alwaysFoundSilentErrors: r.calls - bench.totals.alwaysFound
+  });
+}
+
+// Read from the owner's published aggregate, never typed in here.
+export const ROUTING_EVAL_120_BENCHMARK = routingBenchmarkFrom(evidenceAggregate);
 
 export const EVIDENCE_CRITERIA_PROFILES = Object.freeze({
   'glp1-cardiometabolic': Object.freeze({
@@ -199,110 +175,17 @@ export const EVIDENCE_CRITERIA_PROFILES = Object.freeze({
   })
 });
 
-function hasVisibleAlphanumeric(str) {
-  if (typeof str !== 'string') return false;
-  // Reject control characters (except standard horizontal whitespace) and require visible letters/digits
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(str)) return false;
-  return /[A-Za-z0-9]/.test(str);
-}
-
 /**
- * Verifies that a proposed quote reproduces verbatim at [startOffset, endOffset] in scrubbedText.
- * Mirrors clinical-evidence-map PR #34-#37 citation guards.
+ * Verifies that a proposed quote reproduces exactly at [startOffset, endOffset) in the screened text,
+ * using Prior Auth Evidence Review's verifier with whitespace normalization off. Adds the SHA-256
+ * digest the desk's FHIR Provenance records carry.
  */
 export function verifyVerbatimSpan(scrubbedText, quote, startOffset, endOffset) {
-  if (typeof scrubbedText !== 'string' || typeof quote !== 'string') {
-    return { valid: false, reason: 'non_string_input' };
-  }
-  if (!Number.isInteger(startOffset) || !Number.isInteger(endOffset) || startOffset < 0 || endOffset <= startOffset) {
-    return { valid: false, reason: 'invalid_offsets' };
-  }
-  if (endOffset > scrubbedText.length) {
-    return { valid: false, reason: 'out_of_bounds' };
-  }
-  if (!hasVisibleAlphanumeric(quote)) {
-    return { valid: false, reason: 'blank_or_symbol_only_citation' };
-  }
-  const actualSlice = scrubbedText.slice(startOffset, endOffset);
-  if (actualSlice !== quote) {
-    return { valid: false, reason: 'offset_substring_mismatch' };
-  }
-  return {
-    valid: true,
-    reason: 'verified_verbatim',
-    sha256: `sha256:${sha256Hex(quote)}`
-  };
-}
-
-/**
- * Deterministic 4-model consensus + verbatim quote + rules-reader veto router (Design E).
- */
-export function routeCriterionCall({ modelVotes = [], quoteVerified = false, readerVeto = false } = {}) {
-  if (!Array.isArray(modelVotes) || modelVotes.length !== 4) {
-    return {
-      decision: 'pharmacist_review',
-      autoDecided: false,
-      routeReason: 'incomplete_model_panel'
-    };
-  }
-
-  const counts = { evidence_found: 0, missing: 0, needs_review: 0 };
-  for (const v of modelVotes) {
-    if (counts[v] !== undefined) counts[v] += 1;
-    else {
-      return {
-        decision: 'pharmacist_review',
-        autoDecided: false,
-        routeReason: 'invalid_vote_status'
-      };
-    }
-  }
-
-  let majorityStatus = null;
-  for (const [k, count] of Object.entries(counts)) {
-    if (count >= 3) {
-      majorityStatus = k;
-      break;
-    }
-  }
-
-  if (!majorityStatus) {
-    return {
-      decision: 'pharmacist_review',
-      autoDecided: false,
-      routeReason: 'model_split_below_3_of_4'
-    };
-  }
-
-  if (majorityStatus === 'needs_review') {
-    return {
-      decision: 'pharmacist_review',
-      autoDecided: false,
-      routeReason: 'accepted_needs_review'
-    };
-  }
-
-  if (majorityStatus === 'evidence_found' && !quoteVerified) {
-    return {
-      decision: 'pharmacist_review',
-      autoDecided: false,
-      routeReason: 'quote_verification_failed'
-    };
-  }
-
-  if (readerVeto) {
-    return {
-      decision: 'pharmacist_review',
-      autoDecided: false,
-      routeReason: 'deterministic_reader_veto'
-    };
-  }
-
-  return {
-    decision: majorityStatus,
-    autoDecided: true,
-    routeReason: 'settled_3_of_4_quote_verified'
-  };
+  const check = ownerVerifyVerbatimSpan(scrubbedText, quote, startOffset, endOffset, {
+    allowWhitespaceNormalization: false
+  });
+  if (!check.valid || !check.exactMatch) return { valid: false, reason: check.reason || 'span_mismatch' };
+  return { valid: true, reason: 'verified_verbatim', sha256: `sha256:${sha256Hex(quote)}` };
 }
 
 /**
@@ -375,12 +258,6 @@ export function mapChartEvidence(gateResult, options = {}) {
         ? `Scan legibility is ${ocrConfidence}% (<80% OCR threshold). Held in Amber for clear lab re-scan instead of guessing or denying.`
         : `Fax packet is missing page ${missingPages.join(', ')}. Held in Amber for missing page instead of guessing.`;
 
-      const routing = routeCriterionCall({
-        modelVotes: ['needs_review', 'needs_review', 'needs_review', 'evidence_found'],
-        quoteVerified: spanCheck.valid,
-        readerVeto: true
-      });
-
       return {
         id: rule.id,
         label: rule.label,
@@ -393,18 +270,12 @@ export function mapChartEvidence(gateResult, options = {}) {
         endOffset: spanCheck.valid ? endOffset : null,
         quoteVerified: spanCheck.valid,
         quoteSha256: spanCheck.sha256 || null,
-        holdReason,
-        routing
+        holdReason
       };
     }
 
     // Case 2: Conflicting dates or undated trial duration -> Amber HOLD for pharmacist desk
     if (rule.checkConflictingOrUndated && (hasConflictingDates || hasUndatedTrial || quoteHasConflictMarker)) {
-      const routing = routeCriterionCall({
-        modelVotes: ['needs_review', 'needs_review', 'evidence_found', 'needs_review'],
-        quoteVerified: spanCheck.valid,
-        readerVeto: true
-      });
 
       return {
         id: rule.id,
@@ -419,18 +290,12 @@ export function mapChartEvidence(gateResult, options = {}) {
         quoteVerified: spanCheck.valid,
         quoteSha256: spanCheck.sha256 || null,
         holdReason:
-          'Chart shows conflicting start dates or undated step-therapy duration. Routed to pharmacist review rather than guessed.',
-        routing
+          'Chart shows conflicting start dates or undated step-therapy duration. Routed to pharmacist review rather than guessed.'
       };
     }
 
     // Case 3: Missing quote on a clean scan -> Amber HOLD for chart attachment
     if (!spanCheck.valid) {
-      const routing = routeCriterionCall({
-        modelVotes: ['missing', 'missing', 'missing', 'needs_review'],
-        quoteVerified: false,
-        readerVeto: true
-      });
 
       return {
         id: rule.id,
@@ -444,17 +309,11 @@ export function mapChartEvidence(gateResult, options = {}) {
         endOffset: null,
         quoteVerified: false,
         quoteSha256: null,
-        holdReason: 'No verbatim supporting span found in scrubbed chart. Held for clinic documentation.',
-        routing
+        holdReason: 'No verbatim supporting span found in scrubbed chart. Held for clinic documentation.'
       };
     }
 
     // Case 4: Exact character-offset verbatim quote verified in scrubbed text
-    const routing = routeCriterionCall({
-      modelVotes: ['evidence_found', 'evidence_found', 'evidence_found', 'evidence_found'],
-      quoteVerified: true,
-      readerVeto: false
-    });
 
     return {
       id: rule.id,
@@ -468,8 +327,7 @@ export function mapChartEvidence(gateResult, options = {}) {
       endOffset,
       quoteVerified: true,
       quoteSha256: spanCheck.sha256,
-      holdReason: null,
-      routing
+      holdReason: null
     };
   });
 
