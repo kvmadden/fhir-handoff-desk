@@ -305,17 +305,6 @@ describe('CMS-0057-F Prior Authorization API End-to-End Round-Trip (CRD -> DTR -
     }
   });
 
-  it('configures responsive CSS breakpoints for the 4-stage roundtrip strip and 4-tab mode bar without ellipses', () => {
-    const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
-    const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
-
-    assert.match(html, /data-mode="provenance"/);
-    assert.match(html, /data-mode="roundtrip"/);
-    assert.match(css, /@media\s*\(max-width:\s*1200px\)[\s\S]*?\.roundtrip-strip\s*\{[\s\S]*?flex-direction:\s*column/);
-    assert.equal(/text-overflow\s*:\s*ellipsis/i.test(css), false);
-    assert.equal(/line-clamp/i.test(css), false);
-  });
-
   it('builds round-trip directly via buildCms0057RoundTrip when invoked standalone on a validated bundle', () => {
     const nadia = getCaseById('nadia-kowalski-ready');
     const validation = validateHandoffBundle(nadia.nativeFhirBundle, {

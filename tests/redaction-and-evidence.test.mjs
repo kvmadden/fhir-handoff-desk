@@ -14,53 +14,29 @@ import {
   redactClinicalNote,
   assertSendable,
   verifyVerbatimSpan,
-  routeCriterionCall,
   mapChartEvidence,
   getCaseById,
   evaluateCase
 } from '../src/engine/index.js';
-import {
-  WALKTHROUGH_PRESETS,
-  WEEK1_DATA_BUCKETS
-} from '../src/ui/app.js';
+import { REDACTION_VERSION } from '../src/vendor/patient-identifier-screen/engine.js';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbatim evidence map', () => {
-  it('enforces exact PA Desk product name, subtitle, fonts, and zero semicolons in UI data structures', () => {
-    const html = readFileSync(join(rootDir, 'index.html'), 'utf8');
+describe('Prior Auth Desk Gate 1 (Patient Identifier Screen) and Gate 2 (Prior Auth Evidence Review quote check)', () => {
+  it('names Prior Auth Desk in the README and emits no semicolons or em dashes in benchmark text', () => {
     const readme = readFileSync(join(rootDir, 'README.md'), 'utf8');
-    const css = readFileSync(join(rootDir, 'styles.css'), 'utf8');
-
-    assert.match(html, /<span class="brand-title">PA Desk<\/span>/);
-    assert.match(
-      html,
-      /From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission\./
-    );
-    assert.match(html, /Plus\+Jakarta\+Sans/);
-    assert.match(html, /JetBrains\+Mono/);
-    assert.match(css, /--font-sans:\s*"Plus Jakarta Sans"/);
-    assert.match(css, /--font-mono:\s*"JetBrains Mono"/);
-    assert.match(readme, /^# PA Desk/m);
-    assert.match(
-      readme,
-      /From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission\./
-    );
-
-    const uiStrings = [];
+    assert.match(readme, /^# Prior Auth Desk/m);
+    const strings = [];
     const gather = (v) => {
-      if (typeof v === 'string') uiStrings.push(v);
+      if (typeof v === 'string') strings.push(v);
       else if (Array.isArray(v)) v.forEach(gather);
       else if (v && typeof v === 'object') Object.values(v).forEach(gather);
     };
-    gather(WALKTHROUGH_PRESETS);
-    gather(WEEK1_DATA_BUCKETS);
     gather(PII_REDACTION_BENCHMARK);
     gather(ROUTING_EVAL_120_BENCHMARK);
-
-    for (const s of uiStrings) {
-      assert.equal(s.includes(';'), false, `Found semicolon in UI data string: ${s}`);
-      assert.equal(/\u2014/.test(s), false, `Found em dash in UI data string: ${s}`);
+    for (const s of strings) {
+      assert.equal(s.includes(';'), false, `Found semicolon in benchmark string: ${s}`);
+      assert.equal(/\u2014/.test(s), false, `Found em dash in benchmark string: ${s}`);
     }
   });
 
@@ -85,8 +61,12 @@ describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbat
     });
 
     assert.equal(res.blocked, false);
-    assert.equal(res.status, 'clean');
+    // The engine marks spans it is unsure of for review. The desk shows them and a pharmacist reads every packet.
+    assert.equal(res.status, 'review');
+    assert.ok(res.reviewCount > 0);
+    assert.equal(res.version, REDACTION_VERSION);
     assert.equal(assertSendable(res), res);
+    assert.throws(() => assertSendable(res, { acceptReview: false }), { name: 'RedactionReviewRequiredError' });
 
     // Every synthetic identifier must be stripped from output
     for (const phi of [
@@ -102,12 +82,14 @@ describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbat
     }
 
     // Typed replacement tokens present
-    assert.match(res.text, /\[patient\]/);
-    assert.match(res.text, /\[dob\]/);
-    assert.match(res.text, /\[mrn\]/);
-    assert.match(res.text, /\[member-id\]/);
-    assert.match(res.text, /\[phone\]/);
-    assert.match(res.text, /\[address\]/);
+    // Typed replacement tokens from the engine (record numbers and member IDs are [account])
+    assert.match(res.text, /Patient: \[patient\]/);
+    assert.match(res.text, /DOB: \[dob\]/);
+    assert.match(res.text, /MRN: \[account\]/);
+    assert.match(res.text, /Member ID: \[account\]/);
+    assert.match(res.text, /Phone: \[phone\]/);
+    assert.match(res.text, /Address: \[address\]/);
+    assert.match(res.text, /Prescriber: \[clinician\]/);
 
     // Clinical medications, doses, and labs preserved intact and highlighted
     for (const clinicalKeep of [
@@ -153,17 +135,6 @@ describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbat
     assert.equal(faulted.text.includes('123-45-6789'), false);
     assert.throws(() => assertSendable(faulted), { name: 'RedactionBlockedError' });
 
-    const hookFault = redactClinicalNote(rawSecret, {
-      customStageHook: () => {
-        throw new Error(rawSecret);
-      }
-    });
-    assert.equal(hookFault.blocked, true);
-    assert.equal(hookFault.text, BLOCKED_TEXT);
-    // Error object carries stage + error name only, never the message built from raw input
-    assert.equal(JSON.stringify(hookFault).includes('Alvarez'), false);
-    assert.throws(() => assertSendable(hookFault), { name: 'RedactionBlockedError' });
-
     const badProfile = redactClinicalNote(rawSecret, { profile: 'clinical_typo' });
     assert.equal(badProfile.blocked, true);
     assert.equal(badProfile.text, BLOCKED_TEXT);
@@ -179,12 +150,13 @@ describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbat
     const valid = redactClinicalNote('Continue Metformin 1000mg BID and check HbA1c 8.6%.');
     assert.equal(assertSendable(valid), valid);
 
-    const forged = { text: 'Patient: Raw Name', blocked: false, status: 'clean' };
-    assert.throws(() => assertSendable(forged), { name: 'UnsealedRedactionError' });
+    const forged = Object.freeze({ text: 'Patient: Raw Name', blocked: false, status: 'clean', review: [] });
+    assert.throws(() => assertSendable(forged), { name: 'RedactionBlockedError' });
 
-    const spreadCopy = { ...valid };
-    assert.throws(() => assertSendable(spreadCopy), { name: 'UnsealedRedactionError' });
-    assert.throws(() => assertSendable(null), { name: 'UnsealedRedactionError' });
+    const spreadCopy = Object.freeze({ ...valid });
+    assert.throws(() => assertSendable(spreadCopy), { name: 'RedactionBlockedError' });
+    assert.throws(() => assertSendable(Object.freeze({ ...valid.gate })), { name: 'RedactionBlockedError' });
+    assert.throws(() => assertSendable(null), { name: 'RedactionBlockedError' });
   });
 
   it('maps clean scrubbed charts to exact character-offset verbatim quotes and verifies SHA-256 quote digests', () => {
@@ -236,43 +208,7 @@ describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbat
     assert.equal(faultedCase.evidenceMap.criteria.length, 0);
   });
 
-  it('enforces Design E 4-model consensus + quote check + reader veto and preserves 120-call benchmark invariants', () => {
-    // 4/4 agree + quote verified + no reader veto -> auto_assembled
-    const settled = routeCriterionCall({
-      modelVotes: ['evidence_found', 'evidence_found', 'evidence_found', 'missing'],
-      quoteVerified: true,
-      readerVeto: false
-    });
-    assert.equal(settled.autoDecided, true);
-    assert.equal(settled.decision, 'evidence_found');
-
-    // 2-2 split -> pharmacist_review
-    const split = routeCriterionCall({
-      modelVotes: ['evidence_found', 'evidence_found', 'missing', 'missing'],
-      quoteVerified: true,
-      readerVeto: false
-    });
-    assert.equal(split.autoDecided, false);
-    assert.equal(split.decision, 'pharmacist_review');
-
-    // Unverified quote -> pharmacist_review even if 4/4 models claim found
-    const badQuote = routeCriterionCall({
-      modelVotes: ['evidence_found', 'evidence_found', 'evidence_found', 'evidence_found'],
-      quoteVerified: false,
-      readerVeto: false
-    });
-    assert.equal(badQuote.autoDecided, false);
-    assert.equal(badQuote.routeReason, 'quote_verification_failed');
-
-    // Deterministic reader veto -> pharmacist_review
-    const vetoed = routeCriterionCall({
-      modelVotes: ['evidence_found', 'evidence_found', 'evidence_found', 'evidence_found'],
-      quoteVerified: true,
-      readerVeto: true
-    });
-    assert.equal(vetoed.autoDecided, false);
-    assert.equal(vetoed.routeReason, 'deterministic_reader_veto');
-
+  it('reads the routing and redaction benchmarks from the owner repos instead of typing them in', () => {
     // Verify 120-call benchmark arithmetic
     assert.equal(ROUTING_EVAL_120_BENCHMARK.totalCalls, 120);
     assert.equal(
@@ -288,6 +224,13 @@ describe('PA Desk branding, Gate 1 PHI redaction + send guard, and Gate 2 verbat
     assert.equal(PII_REDACTION_BENCHMARK.totalIdentifiers, 2577);
     assert.equal(PII_REDACTION_BENCHMARK.silentLeaksInCleanDocs, 12);
     assert.equal(PII_REDACTION_BENCHMARK.presidioSilentMisses, 701);
+    assert.equal(PII_REDACTION_BENCHMARK.caughtOrHeldPct, 99.5);
+    assert.equal(PII_REDACTION_BENCHMARK.clinicalKeepPct, 99.4);
+    assert.equal(ROUTING_EVAL_120_BENCHMARK.autoAssembledDisplayPct, 61);
+    for (const file of ['src/engine/redaction.js', 'src/engine/evidence-map.js']) {
+      const code = readFileSync(join(rootDir, file), 'utf8');
+      assert.equal(/\b(2577|2,577|701|73|47)\b/.test(code), false, `${file} must not hard-code a benchmark count`);
+    }
   });
 
   it('stamps deterministic urn:pa-desk:sha256-target digests onto US Core Provenance entities in Gate 3', () => {

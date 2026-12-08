@@ -1,0 +1,100 @@
+{
+  "note": "Engines this desk imports instead of keeping its own copies. Patient Identifier Screen owns the redaction engine and its blind metrics. Prior Auth Evidence Review owns the verbatim quote check and the routing totals. scripts/sync-vendor.mjs copies each pin into src/vendor/, and tests/vendor-pins.test.mjs fails on any drift. To move a pin: node scripts/sync-vendor.mjs <id> <commit> [tag].",
+  "sources": [
+    {
+      "id": "patient-identifier-screen",
+      "repo": "kvmadden/patient-identifier-screen",
+      "tag": "v2.1.0",
+      "commit": "ec552de78a2509393aa2019cb731c91753ae5d41",
+      "files": [
+        {
+          "from": "docs/runtime/engine.js",
+          "to": "src/vendor/patient-identifier-screen/engine.js",
+          "sha256": "586f34cb05ec82edc1f0a7c56ce5a8aeef1aa9885a27342f72b0ecc3413a893c"
+        },
+        {
+          "from": "docs/runtime/patterns.js",
+          "to": "src/vendor/patient-identifier-screen/patterns.js",
+          "sha256": "d973918fce887a24b9b25141412fbdc357e4d921f8394f043b0c876de75e0e88"
+        },
+        {
+          "from": "docs/runtime/clinical-patterns.js",
+          "to": "src/vendor/patient-identifier-screen/clinical-patterns.js",
+          "sha256": "35b36cd11b5cc26402dc3b38c3648211514692654521f38ccf31e30f3354938a"
+        },
+        {
+          "from": "docs/runtime/names.js",
+          "to": "src/vendor/patient-identifier-screen/names.js",
+          "sha256": "d8fa44589b934bea5e541043e08890ed3da267f7ac249b81471a76fa5bb98e4f"
+        },
+        {
+          "from": "docs/runtime/topics.js",
+          "to": "src/vendor/patient-identifier-screen/topics.js",
+          "sha256": "f377229d3961316689703a04339db5a883199fd227aae06fc81ac5ca5bb609b5"
+        },
+        {
+          "from": "docs/runtime/profiles.js",
+          "to": "src/vendor/patient-identifier-screen/profiles.js",
+          "sha256": "c9849d41cdc15365fb119848547823f61bdc0d0f099527aaa698c220d0f613d3"
+        },
+        {
+          "from": "docs/runtime/send-guard.js",
+          "to": "src/vendor/patient-identifier-screen/send-guard.js",
+          "sha256": "b1a5cff0ee383dc48f581b7a0d4d1184d23a17186a46449078a86dbcd866d9e4"
+        },
+        {
+          "from": "docs/runtime/scan.js",
+          "to": "src/vendor/patient-identifier-screen/scan.js",
+          "sha256": "cbc8d4a46f52b7071df10df1a4477141ba63371689ff7a5aab71b16b3f173444"
+        },
+        {
+          "from": "docs/runtime/shapes.js",
+          "to": "src/vendor/patient-identifier-screen/shapes.js",
+          "sha256": "473cea029a7d8b2b55860fc6d64469c7d7e6a4ab7fc2a12a281cea917441b927"
+        },
+        {
+          "from": "docs/runtime/grammar.js",
+          "to": "src/vendor/patient-identifier-screen/grammar.js",
+          "sha256": "e0b886850a8295f1ca8f754a304018ffb9e92d38f22bd5f3e0f61198cc8d4592"
+        },
+        {
+          "from": "docs/runtime/lexicon.js",
+          "to": "src/vendor/patient-identifier-screen/lexicon.js",
+          "sha256": "ea7eb2143b028c35b03df50d24b3930a8ddf6a42e138499c126abe0a0ae40ade"
+        },
+        {
+          "from": "docs/runtime/lexicon-data.js",
+          "to": "src/vendor/patient-identifier-screen/lexicon-data.js",
+          "sha256": "8ff16d0d41cdfb1bd06b5cd933c71eb32c0677169ff3966445859cb33d6cadf2"
+        },
+        {
+          "from": "docs/runtime/text-fold.js",
+          "to": "src/vendor/patient-identifier-screen/text-fold.js",
+          "sha256": "44a37d7e03937a5a856d74fdc3074c083ac59d7fca4414a0f926fe78f6562a2c"
+        },
+        {
+          "from": "docs/metrics.json",
+          "to": "src/vendor/patient-identifier-screen/metrics.js",
+          "sha256": "fa76f6d76ae42780ad49fe8dbcc77242066abf1f748963fa7cccbc9a6a85cbbc"
+        }
+      ]
+    },
+    {
+      "id": "prior-auth-evidence-review",
+      "repo": "kvmadden/prior-auth-evidence-review",
+      "commit": "a284b11e3c8622e5945e75f7374e8741a363ad6a",
+      "files": [
+        {
+          "from": "services/abstention/selectiveAbstention.mjs",
+          "to": "src/vendor/prior-auth-evidence-review/selectiveAbstention.mjs",
+          "sha256": "7637a14d35d90bb2df5017705f7388b7eac0eb55a96d68392ae985479d311d52"
+        },
+        {
+          "from": "eval/portfolio-aggregate.json",
+          "to": "src/vendor/prior-auth-evidence-review/portfolio-aggregate.js",
+          "sha256": "46d9394717bf36daa0284f11af6caf5989e2432192360d9cc9ac3aa2bb9e7f47"
+        }
+      ]
+    }
+  ]
+}

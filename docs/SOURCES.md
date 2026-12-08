@@ -1,6 +1,6 @@
 # Standards and Clinical Sources
 
-Every wire rule, redaction pattern, verbatim evidence check, provenance gate, operational benchmark, identifier check, and clinical protocol in PA Desk cites a public industry report, interoperability specification, federal regulation, FDA label, or specialty society guideline.
+Every wire rule, redaction pattern, verbatim evidence check, provenance gate, operational benchmark, identifier check, and clinical protocol in Prior Auth Desk cites a public industry report, interoperability specification, federal regulation, FDA label, or specialty society guideline.
 
 ## Published Prior Authorization Administrative Benchmarks
 

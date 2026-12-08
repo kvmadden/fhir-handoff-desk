@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      - name: Check vendored engines against their pinned owner commits
+        run: npm run vendor:check
       - name: Run deterministic FHIR R4, HL7 v2, Da Vinci PAS, and guard tests
         run: npm test
       - name: Run CLI smoke check across all synthetic cases

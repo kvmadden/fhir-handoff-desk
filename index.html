@@ -3,128 +3,99 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f8fa">
-  <title>PA Desk · From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.</title>
-  <meta name="description" content="PA Desk: From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission. Unites deterministic PHI redaction, verbatim chart evidence mapping, US Core FHIR R4 Provenance, and CMS-0057-F X12 278 round-trips.">
+  <meta name="theme-color" content="#F7F9FC">
+  <title>Prior Auth Desk · Kevin Madden</title>
+  <meta name="description" content="Prior Auth Desk reviews faxed prior authorizations step by step: screening patient identifiers locally before any model runs, pinning each plan criterion to exact chart quotes, requiring pharmacist sign-off, and delivering coded FHIR R4 and X12 278 packets.">
   <link rel="canonical" href="https://kvmadden.com/pa/">
   <script>if (location.hostname.endsWith('github.io')) location.replace('https://kvmadden.com/pa/' + location.search + location.hash);</script>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kevin Madden">
+  <meta property="og:title" content="Prior Auth Desk · Kevin Madden">
+  <meta property="og:description" content="Prior Auth Desk screens patient identifiers locally before any model runs, pins each plan rule to exact chart quotes, requires pharmacist sign-off, and builds coded payer packets.">
+  <meta property="og:url" content="https://kvmadden.com/pa/">
+  <meta property="og:image" content="https://kvmadden.com/pa/share.png">
+  <meta property="og:image:width" content="2400">
+  <meta property="og:image:height" content="1254">
+  <meta property="og:image:alt" content="Prior Auth Desk screens on a fictional prior authorization fax: four intake checks, and each plan criterion tied to a quoted chart line. By Kevin Madden, PharmD.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Prior Auth Desk · Kevin Madden">
+  <meta name="twitter:description" content="Prior Auth Desk screens patient identifiers locally before any model runs, pins each plan rule to exact chart quotes, requires pharmacist sign-off, and builds coded payer packets.">
+  <meta name="twitter:image" content="https://kvmadden.com/pa/share.png">
+  <meta name="twitter:image:alt" content="Prior Auth Desk screens on a fictional prior authorization fax: four intake checks, and each plan criterion tied to a quoted chart line. By Kevin Madden, PharmD.">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <header class="masthead">
-    <div class="masthead-inner">
-      <a class="brand-link" href="#pitch" id="brand-home-link" aria-label="PA Desk home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
-            <rect x="1.5" y="1.5" width="29" height="29" rx="4" fill="#f6f8fa" stroke="#dce3ea" stroke-width="1.2"/>
-            <path d="M12 7H7.5C6.4 7 5.5 7.9 5.5 9V23C5.5 24.1 6.4 25 7.5 25H12" stroke="#0f172a" stroke-width="2.4" stroke-linecap="square"/>
-            <path d="M20 7H24.5C25.6 7 26.5 7.9 26.5 9V23C26.5 24.1 25.6 25 24.5 25H20" stroke="#0d9488" stroke-width="2.4" stroke-linecap="square"/>
-            <path d="M10.5 13H21.5M10.5 19H21.5" stroke="#0d9488" stroke-width="2.2" stroke-linecap="round"/>
-            <circle cx="10.5" cy="13" r="2" fill="#0f172a"/>
-            <circle cx="21.5" cy="19" r="2" fill="#0d9488"/>
-          </svg>
-        </span>
-        <span class="brand-text">
-          <span class="brand-title">PA Desk</span>
-          <span class="brand-tag">From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.</span>
-        </span>
-      </a>
+  <a class="skip-link" href="#chapter-stage">Skip to chapter content</a>
 
-      <nav class="mast-nav" aria-label="Primary sections">
-        <button type="button" class="nav-tab is-active" data-view="pitch" aria-current="page">1 · Pitch &amp; 4-Gate Pipeline</button>
-        <button type="button" class="nav-tab" data-view="case">2 · Published Case</button>
-        <button type="button" class="nav-tab" data-view="data-ask">3 · Week-1 Data Ask</button>
-        <button type="button" class="nav-tab" data-view="desk">4 · Full 8-Rx Workbench</button>
-      </nav>
+  <header class="desk-header">
+    <div class="desk-header-inner">
+      <div class="brand-group">
+        <a class="brand-link" href="#ch-01" id="brand-home-link">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+              <path d="M8 5H5.5C4.67 5 4 5.67 4 6.5V17.5C4 18.33 4.67 19 5.5 19H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M16 5H18.5C19.33 5 20 5.67 20 6.5V17.5C20 18.33 19.33 19 18.5 19H16" stroke="#2859BD" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M8.5 10H15.5M8.5 14H15.5" stroke="#2859BD" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="brand-title">Prior Auth Desk</span>
+        </a>
+      </div>
+
+      <div class="header-controls">
+        <label class="control-inline" for="case-select">
+          <span class="sr-only">Referral packet</span>
+          <select id="case-select" aria-label="Referral packet"></select>
+        </label>
+        <label class="control-inline" for="plan-select">
+          <span class="sr-only">Health plan profile</span>
+          <select id="plan-select" aria-label="Health plan profile"></select>
+        </label>
+        <a class="header-back-link" href="/projects/clinical-evidence-map/">Case note</a>
+        <a class="header-back-link" href="/projects/">Portfolio</a>
+      </div>
     </div>
   </header>
 
-  <main class="shell">
-    <section id="pitch-view" class="chapter-view" aria-label="PA Desk executive pitch and 4-stage prior authorization safety pipeline"></section>
+  <nav class="chapter-strip" aria-label="Prior Auth Desk chapters">
+    <div class="chapter-strip-inner" role="tablist" id="chapter-tablist">
+      <button type="button" role="tab" class="chapter-tab is-active" id="tab-ch-01" aria-selected="true" aria-controls="panel-ch-01" data-chapter="ch-01">
+        <span class="chapter-num">01</span>
+        <span>Fax intake</span>
+      </button>
+      <button type="button" role="tab" class="chapter-tab" id="tab-ch-02" aria-selected="false" aria-controls="panel-ch-02" data-chapter="ch-02" tabindex="-1">
+        <span class="chapter-num">02</span>
+        <span>Privacy screen</span>
+      </button>
+      <button type="button" role="tab" class="chapter-tab" id="tab-ch-03" aria-selected="false" aria-controls="panel-ch-03" data-chapter="ch-03" tabindex="-1">
+        <span class="chapter-num">03</span>
+        <span>Chart quotes</span>
+      </button>
+      <button type="button" role="tab" class="chapter-tab" id="tab-ch-04" aria-selected="false" aria-controls="panel-ch-04" data-chapter="ch-04" tabindex="-1">
+        <span class="chapter-num">04</span>
+        <span>Pharmacist sign-off</span>
+      </button>
+      <button type="button" role="tab" class="chapter-tab" id="tab-ch-05" aria-selected="false" aria-controls="panel-ch-05" data-chapter="ch-05" tabindex="-1">
+        <span class="chapter-num">05</span>
+        <span>Payer delivery</span>
+      </button>
+    </div>
+  </nav>
 
-    <section id="case-view" class="chapter-view" hidden aria-label="Published business case and PA rework calculator"></section>
-
-    <section id="data-ask-view" class="chapter-view" hidden aria-label="Week-1 partner data pull plan"></section>
-
-    <section id="desk-view" class="desk-view" hidden aria-label="Full 8-prescription interoperability workbench">
-      <div class="workbench-topbar">
-        <div class="workbench-intro">
-          <span class="blueprint-kicker">Section 4 · Live Unified Interoperability Engine</span>
-          <h1 class="workbench-title">Full 8-Rx Synthetic Cohort &amp; 4-Gate Payload Inspector</h1>
-          <p class="workbench-sub">
-            Inspect Gate 1 deterministic PHI redaction, Gate 2 verbatim character-offset chart quotes, Gate 3 US Core FHIR R4 Provenance steward holds, and Gate 4 CMS-0057-F PAS + X12 278 responses across three synthetic plan rulebooks.
-          </p>
-        </div>
-
-        <div class="plan-picker">
-          <label class="plan-label" for="plan-select">Active rulebook</label>
-          <select id="plan-select" class="plan-select" aria-label="Select synthetic health plan rulebook"></select>
-        </div>
-      </div>
-
-      <section class="pipeline-strip" id="pipeline-strip" aria-label="Closed-loop handoff pipeline"></section>
-
-      <div class="workspace">
-        <aside class="queue-column" aria-label="Specialty referral intake queue">
-          <div class="queue-header">
-            <h2 class="section-heading">8-Rx intake queue</h2>
-            <span class="queue-count" id="queue-summary"></span>
-          </div>
-          <div class="queue-filter-row" id="queue-filters" role="group" aria-label="Filter referral queue"></div>
-          <div class="queue-list" id="queue-list"></div>
-        </aside>
-
-        <section class="desk-column" aria-live="polite">
-          <div id="next-move-card" class="next-move-card"></div>
-
-          <nav class="mode-bar" role="tablist" aria-label="Inspection view">
-            <button type="button" role="tab" class="mode-btn is-active" data-mode="readiness" aria-selected="true">
-              Readiness check
-            </button>
-            <button type="button" role="tab" class="mode-btn" data-mode="redaction" aria-selected="false">
-              PHI + evidence
-            </button>
-            <button type="button" role="tab" class="mode-btn" data-mode="provenance" aria-selected="false">
-              Provenance + steward
-            </button>
-            <button type="button" role="tab" class="mode-btn" data-mode="roundtrip" aria-selected="false">
-              CMS-0057-F round-trip
-            </button>
-            <button type="button" role="tab" class="mode-btn" data-mode="translator" aria-selected="false">
-              HL7 v2 to FHIR R4
-            </button>
-          </nav>
-
-          <div id="desk-body" class="desk-body"></div>
-        </section>
-      </div>
-
-      <details class="rulebook-drawer" id="standards-drawer">
-        <summary class="rulebook-drawer-summary">
-          <span>Compare all 3 synthetic payer rulebooks &amp; clinical guideline citations</span>
-          <span class="wire-badge">Rulebook matrix</span>
-        </summary>
-        <div id="standards-view" class="standards-view"></div>
-      </details>
-    </section>
+  <main class="desk-main" id="chapter-stage">
+    <div id="app-root" aria-live="polite"></div>
   </main>
 
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div class="footer-author">
-        <strong>PA Desk · Independent portfolio work by Kevin Madden</strong>
-        <p class="footer-note">
-          Built on personal time and equipment, using only public benchmarks and synthetic patient records. Not affiliated with or sponsored by any employer. Screens are demos with fictional data.
-        </p>
-      </div>
+  <footer class="desk-footer">
+    <div class="desk-footer-inner">
+      <p class="footer-note">
+        Illustrative scenarios and pre-model identifier screening on sample packets, not patient records or HIPAA de-identification.
+      </p>
       <div class="footer-links">
-        <a href="https://github.com/kvmadden/fhir-handoff-desk">Source and tests</a>
-        <a href="./docs/SOURCES.md">Standards and clinical sources</a>
-        <a href="mailto:kevin@kvmadden.com">kevin@kvmadden.com</a>
+        <a href="https://github.com/kvmadden/prior-auth-desk" target="_blank" rel="noopener noreferrer">Source repository</a>
+        <a href="/projects/clinical-evidence-map/">Prior Auth Evidence Review case note</a>
+        <a href="/projects/">Selected work</a>
       </div>
     </div>
   </footer>
