@@ -2,11 +2,17 @@
 
 **From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.**
 
-Live demo: [kvmadden.com/pa](https://kvmadden.com/pa/)
+## Try the fictional demo
+
+[Open Prior Auth Desk](https://kvmadden.com/pa/). Choose a **Referral packet** and **Health plan profile** using the selectors in the header. Follow the five chapters in order: Fax intake, Privacy screen, Chart quotes, Pharmacist sign-off and Payer delivery.
+
+Use the sample packets only. The payer response is simulated, no live payer submission takes place, and the identifier screen is not certified de-identification. Do not enter real patient information.
+
+## How it works
 
 Clinics burn 13 hours per physician per week (~40 prior authorizations) faxing chart notes where raw patient identifiers risk leaking into AI prompts, blurry or missing lab scans trigger 10-day payer pends, and unverified OCR quotes get treated like verified chart history. Under the [CMS Interoperability and Prior Authorization Final Rule (CMS-0057-F)](https://www.cms.gov/newsroom/fact-sheets/cms-interoperability-and-prior-authorization-final-rule-cms-0057-f), payers and providers are converging on HL7 FHIR Prior Authorization APIs across Da Vinci CRD, DTR, and PAS before the January 2027 mandate, while real clinical intake still mixes raw faxes, HL7 v2 feeds, and plan-specific rulebooks.
 
-**Prior Auth Desk** consolidates three deterministic safety and interoperability layers into one executive walkthrough and 8-prescription clinical workbench:
+**Prior Auth Desk** consolidates four deterministic safety and interoperability gates into one executive walkthrough and 8-prescription clinical workbench:
 
 1. **Gate 1 · Screen identifiers (`src/engine/redaction.js`):** Runs [PHI Redaction Gate](https://github.com/kvmadden/patient-identifier-screen) on each fax before any model prompt or record write. It replaces synthetic patient and clinician names, dates of birth, record and member numbers, phone numbers, addresses and dates with typed tokens, keeps medications, doses and labs intact, and marks spans it is unsure of for review. Its sealed `assertSendable` guard refuses anything it did not seal and blocks the send (`[redaction-blocked]`) if any stage faults. This desk keeps no copy of the engine.
 2. **Gate 2 · Map chart evidence (`src/engine/evidence-map.js`):** Ties each fictional plan criterion to an exact quote in the screened chart (`chars start..end`), holding blurry `<80%` OCR scans or missing fax pages for a pharmacist instead of guessing. The quote check is `verifyVerbatimSpan` from [Prior Auth Evidence Review](https://github.com/kvmadden/prior-auth-evidence-review). What stays here is the desk's own fixture reading: which labeled fax line answers each criterion.
@@ -65,7 +71,7 @@ This workbench has no production outcome data yet, and validating whether determ
 
 ## Run it
 
-No external runtime packages are required, and every command runs on Node 20 or newer:
+The engines and unit tests require Node 20 or newer and no external runtime packages. The optional `npm run serve` command uses `npx` to obtain a static file server if needed. The browser demo is also available at the link above.
 
 ```bash
 npm test
