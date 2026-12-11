@@ -720,12 +720,15 @@ function init() {
       setChapter(tab.dataset.chapter);
     });
     tablist.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       const idx = CHAPTERS.findIndex((c) => c.id === state.chapterId);
-      const nextIdx = e.key === 'ArrowRight'
-        ? (idx + 1) % CHAPTERS.length
-        : (idx - 1 + CHAPTERS.length) % CHAPTERS.length;
+      let nextIdx;
+      if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = CHAPTERS.length - 1;
+      else if (e.key === 'ArrowRight') nextIdx = (idx + 1) % CHAPTERS.length;
+      else nextIdx = (idx - 1 + CHAPTERS.length) % CHAPTERS.length;
       const nextId = CHAPTERS[nextIdx].id;
       setChapter(nextId);
       const btn = document.getElementById(`tab-${nextId}`);
