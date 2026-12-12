@@ -1,6 +1,6 @@
 # Prior Auth Desk
 
-**From messy clinical fax and EHR order to PHI-scrubbed, provenance-signed FHIR submission.**
+**Explore how a fictional referral moves from fax intake through identifier screening, chart evidence review, pharmacist sign-off and simulated FHIR submission.**
 
 ## Try the fictional demo
 
